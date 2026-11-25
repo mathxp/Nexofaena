@@ -15,6 +15,7 @@ class TipoAlerta(models.TextChoices):
     SISTEMA = "SISTEMA", "Sistema"
     INTENTO_SUPLANTACION = "INTENTO_SUPLANTACION", "Intento de Suplantación"
     ENROLAMIENTO_ROSTRO = "ENROLAMIENTO_ROSTRO", "Registro de Rostro"
+    CERTIFICACION = "CERTIFICACION", "Vencimiento de Certificación"
 
 
 class Alerta(models.Model):
@@ -35,6 +36,15 @@ class Alerta(models.Model):
         blank=True,
         verbose_name="Entrega Asociada",
         help_text="Vincula la alerta de vencimiento con la entrega específica que la originó."
+    )
+
+    certificacion = models.ForeignKey(
+        "nexofaena.CertificacionTrabajador",
+        on_delete=models.CASCADE,
+        related_name="alertas",
+        null=True,
+        blank=True,
+        verbose_name="Certificación",
     )
 
     bodega = models.ForeignKey(

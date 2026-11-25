@@ -67,12 +67,29 @@ const estadoInicial = {
   clasificacion_5s: '',
 };
 
+// ¿Para cuántos días alcanza? (null = todavía cargando)
+const DiasDeStock = ({ duracion, producto }) => {
+  if (duracion === null) return <span className="text-muted">…</span>;
+  const d = duracion[producto.id];
+  if (!d || d.estado === 'sin_consumo') return <span className="text-muted" title="Sin entregas en los últimos días">Sin consumo</span>;
+  if (d.estado === 'agotado') return <span className="dias-stock dias-stock-pedir_ya">Agotado</span>;
+  return (
+    <span
+      className={`dias-stock dias-stock-${d.estado}`}
+      title={`Salen ~${d.consumo_semanal} por semana · el proveedor tarda ${d.tiempo_reposicion_dias} días`}
+    >
+      {d.dias_restantes === 1 ? '1 día' : `${d.dias_restantes} días`}
+    </span>
+  );
+};
+
 const Inventario = () => {
   const navigate = useNavigate();
 
   const [productos, setProductos] = useState([]);
   const [bodegas, setBodegas] = useState([]);
   const [movimientos, setMovimientos] = useState([]);
+  const [duracion, setDuracion] = useState(null);
   const [error, setError] = useState('');
   const [erroresForm, setErroresForm] = useState({});
 
@@ -114,6 +131,12 @@ const Inventario = () => {
     } catch {
       setError('Error al cargar datos del servidor.');
     }
+
+    // Aparte y sin bloquear la tabla: sale del cálculo del modelo y la
+    // primera vez del día puede tardar unos segundos.
+    api.get('/dashboard/duracion-stock/')
+      .then((res) => setDuracion(Object.fromEntries((res.data || []).map((d) => [d.inventario_id, d]))))
+      .catch(() => setDuracion({}));
   };
 
   const abrirPanelUnidades = async (producto) => {
@@ -657,6 +680,7 @@ const Inventario = () => {
                 <th className="text-center">STOCK</th>
                 <th className="text-center">MÍN.</th>
                 <th className="text-center">MÁX.</th>
+                <th className="text-center" title="Según el ritmo de consumo de los últimos días">ALCANZA PARA</th>
                 <th className="text-center">PRECIO UNIT.</th>
                 <th className="text-center">VALOR STOCK</th>
                 <th className="text-center">5S</th>
@@ -668,7 +692,7 @@ const Inventario = () => {
             <tbody>
               {productosPagina.length === 0 ? (
                 <tr>
-                  <td colSpan="10" className="text-center empty-state">
+                  <td colSpan="11" className="text-center empty-state">
                     No se encontraron productos en esta ubicación.
                   </td>
                 </tr>
@@ -698,6 +722,9 @@ const Inventario = () => {
                     <td className="text-center stock-number highlight-stock" data-label="Stock">{entero(prod.stock_actual)}</td>
                     <td className="text-center stock-number min-stock" data-label="Mín.">{entero(prod.stock_minimo)}</td>
                     <td className="text-center stock-number" data-label="Máx.">{entero(prod.stock_maximo)}</td>
+                    <td className="text-center" data-label="Alcanza para">
+                      <DiasDeStock duracion={duracion} producto={prod} />
+                    </td>
                     <td className="text-center" data-label="Precio unit.">{formatearCLP(prod.precio_unitario)}</td>
                     <td className="text-center" data-label="Valor stock">
                       {formatearCLP((Number(prod.stock_actual) || 0) * (Number(prod.precio_unitario) || 0))}

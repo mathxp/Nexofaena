@@ -24,6 +24,7 @@ const Entregas = lazyConRecarga(() => import('./components/Entregas/Entregas'));
 const Devoluciones = lazyConRecarga(() => import('./components/Devoluciones/Devoluciones'));
 const Alertas = lazyConRecarga(() => import('./components/Alertas/Alertas'));
 const Reportes = lazyConRecarga(() => import('./components/Reportes/Reportes'));
+const Certificaciones = lazyConRecarga(() => import('./components/Certificaciones/Certificaciones'));
 const AuditoriasInventario = lazyConRecarga(() => import('./components/AuditoriasInventario/AuditoriasInventario'));
 const Kiosco = lazyConRecarga(() => import('./components/Kiosco/Kiosco'));
 
@@ -161,6 +162,15 @@ function App() {
                 element={
                   <RoleProtectedRoute allowedRoles={['Administrador', 'Supervisor']}>
                     <Reportes />
+                  </RoleProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/certificaciones"
+                element={
+                  <RoleProtectedRoute allowedRoles={['Administrador', 'Supervisor']}>
+                    <Certificaciones />
                   </RoleProtectedRoute>
                 }
               />

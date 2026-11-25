@@ -51,6 +51,16 @@ class DashboardOperativoView(APIView):
         return Response(DashboardService.obtener_operativo(), status=status.HTTP_200_OK)
 
 
+class DuracionStockView(APIView):
+    """¿Para cuántos días alcanza el stock de cada producto? Lo ve quien ve el
+    inventario (también el bodeguero), no solo la gerencia."""
+
+    permission_classes = [IsBodeguero]
+
+    def get(self, request):
+        return Response(DashboardService.obtener_duracion_stock(), status=status.HTTP_200_OK)
+
+
 class MLAnalyticsView(APIView):
     """
     Bloque de IA extendido del Dashboard Gerencial: reglas de asociación

@@ -19,6 +19,8 @@ import {
   FaUndo,
   FaBook,
   FaChevronRight,
+  FaHourglassHalf,
+  FaIdCard,
 } from 'react-icons/fa';
 
 import {
@@ -106,7 +108,7 @@ const ROLES_CON_ALERTAS = ['Administrador', 'Supervisor', 'Bodeguero'];
 
 const tonoAlerta = (tipo) => {
   if (['STOCK_CRITICO', 'INTENTO_SUPLANTACION', 'VENCIMIENTO'].includes(tipo)) return 'rojo';
-  if (['STOCK_BAJO', 'ANOMALIA_CONSUMO', 'MANTENIMIENTO', 'CIERRE_TURNO'].includes(tipo)) return 'ambar';
+  if (['STOCK_BAJO', 'ANOMALIA_CONSUMO', 'MANTENIMIENTO', 'CIERRE_TURNO', 'CERTIFICACION'].includes(tipo)) return 'ambar';
   return 'azul';
 };
 
@@ -120,7 +122,18 @@ const haceCuanto = (iso) => {
 
 const OPERATIVO_VACIO = {
   trabajadores_activos: 0, productos_bajo_minimo: 0, alertas_abiertas: 0, radios_por_devolver: 0, alertas_recientes: [],
+  certificaciones_vencidas: 0, certificaciones_por_vencer: 0,
 };
+
+// Estado de "¿para cuántos días alcanza?" comparado con lo que tarda el proveedor.
+const ESTADO_DURACION = {
+  agotado: { texto: 'Agotado', clase: 'pg-pill-rojo' },
+  pedir_ya: { texto: 'Pedir ya', clase: 'pg-pill-rojo' },
+  pronto: { texto: 'Pronto', clase: 'pg-pill-ambar' },
+  ok: { texto: 'Alcanza', clase: 'pg-pill-verde' },
+};
+
+const textoDias = (dias) => (dias === 1 ? '1 día' : `${dias} días`);
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -140,6 +153,7 @@ const Dashboard = () => {
   const [prediccionProducto, setPrediccionProducto] = useState([]);
   const [presupuestoProyectado, setPresupuestoProyectado] = useState({ semanal_clp: 0, mensual_clp: 0 });
   const [quiebreStock, setQuiebreStock] = useState([]);
+  const [duracionStock, setDuracionStock] = useState([]);
   const [recomendaciones, setRecomendaciones] = useState([]);
   const [anomalias, setAnomalias] = useState([]);
   const [capitalInmovilizado, setCapitalInmovilizado] = useState({ items: [], total_clp: 0, cantidad_items: 0 });
@@ -187,6 +201,7 @@ const Dashboard = () => {
         setPrediccionProducto(Array.isArray(data.prediccion_consumo_producto) ? data.prediccion_consumo_producto : []);
         setPresupuestoProyectado(data.presupuesto_proyectado || { semanal_clp: 0, mensual_clp: 0 });
         setQuiebreStock(Array.isArray(data.quiebre_stock) ? data.quiebre_stock : []);
+        setDuracionStock(Array.isArray(data.duracion_stock) ? data.duracion_stock : []);
         setRecomendaciones(Array.isArray(data.recomendaciones_reposicion) ? data.recomendaciones_reposicion : []);
         setAnomalias(Array.isArray(data.anomalias_consumo) ? data.anomalias_consumo : []);
         setCapitalInmovilizado(data.capital_inmovilizado || { items: [], total_clp: 0, cantidad_items: 0 });
@@ -500,6 +515,10 @@ const Dashboard = () => {
   };
 
   const tarjetas = esGerencia ? indicadores : indicadoresOperacion;
+  // La reserva es respaldo (no entrega al trabajador): su "duración" no es la que importa.
+  const proximosAAgotarse = duracionStock
+    .filter((d) => d.dias_restantes !== null && !/reserva/i.test(d.bodega_nombre))
+    .slice(0, 8);
   const accesos = ACCESOS_RAPIDOS.filter((a) => a.roles.includes(rol));
   const puedeVerAlertas = ROLES_CON_ALERTAS.includes(rol);
 
@@ -554,6 +573,18 @@ const Dashboard = () => {
           <span><FaBroadcastTower /> <strong className="pg-num">{operativo.radios_por_devolver}</strong> radios por devolver</span>
           <span><FaExclamationTriangle /> <strong className="pg-num">{operativo.productos_bajo_minimo}</strong> productos bajo el mínimo</span>
           <span><FaUserFriends /> <strong className="pg-num">{operativo.trabajadores_activos}</strong> trabajadores activos</span>
+          {(operativo.certificaciones_vencidas > 0 || operativo.certificaciones_por_vencer > 0) && (
+            <button type="button" className="pg-operacion-enlace" onClick={() => navigate('/certificaciones')}>
+              <FaIdCard />
+              {operativo.certificaciones_vencidas > 0 && (
+                <><strong className="pg-num">{operativo.certificaciones_vencidas}</strong> certificaciones vencidas</>
+              )}
+              {operativo.certificaciones_vencidas > 0 && operativo.certificaciones_por_vencer > 0 && ' · '}
+              {operativo.certificaciones_por_vencer > 0 && (
+                <><strong className="pg-num">{operativo.certificaciones_por_vencer}</strong> por vencer</>
+              )}
+            </button>
+          )}
         </div>
       )}
 
@@ -711,6 +742,60 @@ const Dashboard = () => {
         )}
 
         <NotaCalculo>Regresión Logística con los días de stock disponibles y el tiempo de entrega del proveedor.</NotaCalculo>
+      </section>
+
+      {/* ============ ¿PARA CUÁNTOS DÍAS ALCANZA? ============ */}
+      <section className="pg-seccion">
+        <div className="pg-seccion-cabecera">
+          <div>
+            <h2><FaHourglassHalf /> ¿Para cuántos días alcanza el stock?</h2>
+            <p>Lo que se agota primero, según el ritmo de consumo de cada producto.</p>
+          </div>
+          <button type="button" className="pg-boton" onClick={() => navigate('/inventario')}>
+            Ver todos <FaChevronRight />
+          </button>
+        </div>
+
+        {proximosAAgotarse.length === 0 ? (
+          <Vacio>No hay productos con consumo reciente para estimar.</Vacio>
+        ) : (
+          <ul className="pg-duracion">
+            {proximosAAgotarse.map((d) => {
+              const estado = ESTADO_DURACION[d.estado] || ESTADO_DURACION.ok;
+              // Barra: días que quedan sobre una escala de 2 veces la reposición.
+              const escala = Math.max(d.tiempo_reposicion_dias * 2, 1);
+              const ancho = Math.min(100, Math.round(((d.dias_restantes || 0) / escala) * 100));
+              const marca = Math.min(100, Math.round((d.tiempo_reposicion_dias / escala) * 100));
+              return (
+                <li key={d.inventario_id} className="pg-duracion-item">
+                  <div className="pg-lista-linea">
+                    <span className="pg-fuerte">{d.producto_nombre}</span>
+                    <span className={`pg-pill ${estado.clase}`}><span className="pg-punto" />{estado.texto}</span>
+                  </div>
+                  <div className={`pg-duracion-barra pg-duracion-${d.estado}`} aria-hidden="true">
+                    <span style={{ width: `${ancho}%` }} />
+                    <i style={{ left: `${marca}%` }} title="Lo que tarda el proveedor" />
+                  </div>
+                  <div className="pg-lista-detalle">
+                    {d.estado === 'agotado' ? (
+                      <>Sin stock · {d.bodega_nombre}</>
+                    ) : (
+                      <>
+                        Alcanza para <strong className="pg-num">{textoDias(d.dias_restantes)}</strong>
+                        {d.fecha_agotamiento && <> (hasta el <span className="pg-num">{formatearFecha(d.fecha_agotamiento)}</span>)</>}
+                        {' · '}<span className="pg-num">{entero(d.stock_actual)}</span> en stock, salen ~
+                        <span className="pg-num">{d.consumo_semanal}</span>/semana · el proveedor tarda{' '}
+                        <span className="pg-num">{textoDias(d.tiempo_reposicion_dias)}</span>
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <NotaCalculo>Stock dividido por el consumo diario proyectado con Random Forest (o el promedio de los últimos 30 días si hay poco historial). La marca en la barra es el tiempo de reposición del proveedor.</NotaCalculo>
       </section>
 
       <div className="pg-dos-columnas">

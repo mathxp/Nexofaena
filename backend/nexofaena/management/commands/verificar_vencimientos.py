@@ -2,12 +2,14 @@ from django.core.management.base import BaseCommand
 
 from nexofaena.models.entrega import DetalleEntregaEPP
 from nexofaena.services.alerta_service import AlertaService
+from nexofaena.services.certificacion_service import CertificacionService
 
 
 class Command(BaseCommand):
     """
     Regla Minera Teck: recorre los EPP entregados con control de vida útil
     (cascos, zapatos, etc.) y genera/actualiza alertas de vencimiento.
+    También revisa las certificaciones de los trabajadores.
 
     Pensado para ejecutarse periódicamente (cron / Programador de tareas de
     Windows), ej: python manage.py verificar_vencimientos
@@ -30,9 +32,12 @@ class Command(BaseCommand):
             if alerta:
                 alertas_generadas += 1
 
+        alertas_certificaciones = CertificacionService.verificar_todas()
+
         self.stdout.write(
             self.style.SUCCESS(
                 f"Revisión de vencimientos completada. "
-                f"Detalles evaluados: {total_evaluados} | Alertas activas: {alertas_generadas}."
+                f"Detalles evaluados: {total_evaluados} | Alertas activas: {alertas_generadas} | "
+                f"Alertas nuevas de certificaciones: {alertas_certificaciones}."
             )
         )

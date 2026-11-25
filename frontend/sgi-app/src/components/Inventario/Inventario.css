@@ -1003,3 +1003,8 @@ select.filter-input option {
 .inventario-wrapper select:invalid {
     border-color: rgba(239, 68, 68, 0.6);
 }
+/* ¿Para cuántos días alcanza el stock? */
+.dias-stock { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 0.8rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dias-stock-ok { background: var(--success-soft); color: #4ade80; }
+.dias-stock-pronto { background: var(--warning-soft); color: #fbbf24; }
+.dias-stock-pedir_ya { background: var(--danger-soft); color: #f87171; }

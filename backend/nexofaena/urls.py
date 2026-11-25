@@ -5,7 +5,7 @@ from .views.auth_views import RolViewSet, UsuarioViewSet, RegistroConInvitacionV
 from .views.bodega_views import BodegaViewSet
 from .views.trabajador_views import TrabajadorViewSet
 from .views.inventario_views import InventarioViewSet
-from .views.dashboard_views import AlertaViewSet, DashboardOperativoView, DashboardResumenView, MLAnalyticsView, MLBusquedaView
+from .views.dashboard_views import AlertaViewSet, DashboardOperativoView, DashboardResumenView, DuracionStockView, MLAnalyticsView, MLBusquedaView
 from .views.movimiento_views import MovimientoInventarioViewSet
 from .views.entrega_views import EntregaEPPViewSet, DetalleEntregaEPPViewSet
 from .views.unidad_activo_views import UnidadActivoViewSet
@@ -17,6 +17,7 @@ from .views.telegram_views import TelegramEstadoVinculacionView, TelegramGenerar
 from .views.telegram_webhook_views import telegram_webhook
 from .views.n8n_views import N8nResolverAlertaView
 from .views.salud_views import SaludView
+from .views.certificacion_views import CertificacionTrabajadorViewSet
 
 router = DefaultRouter()
 
@@ -27,6 +28,7 @@ router.register(r"inventario", InventarioViewSet, basename="inventario")
 router.register(r"alertas", AlertaViewSet, basename="alerta")
 router.register(r"bodegas", BodegaViewSet, basename="bodega")
 router.register(r"movimientos", MovimientoInventarioViewSet, basename="movimiento")
+router.register(r"certificaciones", CertificacionTrabajadorViewSet, basename="certificacion")
 router.register(r"entregas-epp", EntregaEPPViewSet, basename="entrega-epp")
 router.register(r"detalles-entrega-epp", DetalleEntregaEPPViewSet, basename="detalle-entrega-epp")
 router.register(r"unidades-activo", UnidadActivoViewSet, basename="unidad-activo")
@@ -37,6 +39,7 @@ urlpatterns = [
     path("salud/", SaludView.as_view(), name="salud"),
     path("dashboard/resumen/", DashboardResumenView.as_view(), name="dashboard_resumen"),
     path("dashboard/operativo/", DashboardOperativoView.as_view(), name="dashboard_operativo"),
+    path("dashboard/duracion-stock/", DuracionStockView.as_view(), name="dashboard_duracion_stock"),
     path("dashboard/ml-avanzado/", MLAnalyticsView.as_view(), name="dashboard_ml_avanzado"),
     path("dashboard/ml-busqueda/", MLBusquedaView.as_view(), name="dashboard_ml_busqueda"),
     path("reportes/epp-por-turno/", ReporteEppPorTurnoView.as_view(), name="reporte_epp_por_turno"),

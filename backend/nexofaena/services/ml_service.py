@@ -333,6 +333,7 @@ class MLService:
             p["inventario_id"]: p["consumo_diario_proyectado"]
             for p in proyecciones_producto
         }
+        algoritmo_por_producto = {p["inventario_id"]: p["algoritmo"] for p in proyecciones_producto}
 
         hoy = timezone.now().date()
         productos = Inventario.objects.filter(estado=True).select_related("bodega")
@@ -340,11 +341,16 @@ class MLService:
         quiebre_stock = []
         recomendaciones = []
         capital_inmovilizado = []
+        duracion_stock = []
 
         for producto in productos:
             diario = proyecciones_rf.get(producto.id, consumo_diario.get(producto.id, 0))
             stock_actual = float(producto.stock_actual)
             precio_unitario = float(producto.precio_unitario)
+            duracion_stock.append(MLService._duracion_producto(
+                producto, stock_actual, diario, hoy,
+                algoritmo_por_producto.get(producto.id, "Promedio últimos 30 días"),
+            ))
 
             if diario <= 0:
                 # Sin consumo reciente: si además hay stock valorizado, es capital
@@ -434,8 +440,51 @@ class MLService:
 
         quiebre_stock.sort(key=lambda r: r["probabilidad_quiebre"], reverse=True)
         recomendaciones.sort(key=lambda r: r["probabilidad_quiebre"], reverse=True)
+        # Primero lo que se agota antes; lo sin consumo, al final.
+        duracion_stock.sort(key=lambda d: (d["dias_restantes"] is None, d["dias_restantes"] or 0, d["producto_nombre"]))
 
-        return quiebre_stock, recomendaciones, capital_inmovilizado
+        return quiebre_stock, recomendaciones, capital_inmovilizado, duracion_stock
+
+    @staticmethod
+    def _duracion_producto(producto, stock_actual, diario, hoy, algoritmo):
+        """¿Para cuántos días alcanza el stock? stock ÷ consumo diario estimado
+        (proyección Random Forest; si no hay historial suficiente, promedio de
+        los últimos 30 días). El estado compara esos días con lo que tarda el
+        proveedor en reponer: si se agota antes de que llegue un pedido, hay
+        que pedir ya."""
+        tiempo_reposicion = producto.tiempo_reposicion_dias or 7
+        fila = {
+            "inventario_id": producto.id,
+            "producto_nombre": producto.nombre,
+            "producto_codigo": producto.codigo,
+            "bodega_nombre": producto.bodega.nombre,
+            "stock_actual": redondear(stock_actual),
+            "consumo_semanal": redondear(diario * 7),
+            "tiempo_reposicion_dias": tiempo_reposicion,
+            "algoritmo": algoritmo,
+        }
+
+        if stock_actual <= 0:
+            return {**fila, "dias_restantes": 0, "fecha_agotamiento": hoy.isoformat(), "estado": "agotado"}
+
+        if diario <= 0:
+            return {**fila, "dias_restantes": None, "fecha_agotamiento": None, "estado": "sin_consumo"}
+
+        dias = stock_actual / diario
+        if dias <= tiempo_reposicion:
+            estado = "pedir_ya"
+        elif dias <= tiempo_reposicion * 2:
+            estado = "pronto"
+        else:
+            estado = "ok"
+
+        return {
+            **fila,
+            "dias_restantes": redondear(dias),
+            # Más allá de un año la fecha exacta no aporta (y puede desbordar).
+            "fecha_agotamiento": (hoy + timedelta(days=round(dias))).isoformat() if dias <= 365 else None,
+            "estado": estado,
+        }
 
     @staticmethod
     def analitica_stock():
@@ -451,7 +500,9 @@ class MLService:
             reverse=True,
         )
 
-        quiebre_stock, recomendaciones, capital_inmovilizado = MLService._analizar_riesgo_quiebre(proyecciones_producto)
+        quiebre_stock, recomendaciones, capital_inmovilizado, duracion_stock = MLService._analizar_riesgo_quiebre(
+            proyecciones_producto
+        )
 
         presupuesto_proyectado = {
             "semanal_clp": sum(p["proyeccion_gasto_clp"] for p in proyecciones_producto),
@@ -472,23 +523,24 @@ class MLService:
                 "total_clp": sum(c["capital_inmovilizado_clp"] for c in capital_inmovilizado),
                 "cantidad_items": len(capital_inmovilizado),
             },
+            "duracion_stock": duracion_stock,
         }
 
     @staticmethod
     def predecir_quiebre_stock():
-        quiebre_stock, _, _ = MLService._analizar_riesgo_quiebre()
+        quiebre_stock, *_ = MLService._analizar_riesgo_quiebre()
         return quiebre_stock
 
     @staticmethod
     def recomendar_reposicion():
-        _, recomendaciones, _ = MLService._analizar_riesgo_quiebre()
+        _, recomendaciones, *_ = MLService._analizar_riesgo_quiebre()
         return recomendaciones
 
     @staticmethod
     def capital_inmovilizado():
         """Punto de entrada standalone: dinero congelado en sobre-stock (probabilidad
         de quiebre ~nula y cobertura mayor a UMBRAL_DIAS_SOBRESTOCK días)."""
-        _, _, capital_inmovilizado = MLService._analizar_riesgo_quiebre()
+        _, _, capital_inmovilizado, _ = MLService._analizar_riesgo_quiebre()
         capital_inmovilizado.sort(key=lambda c: c["capital_inmovilizado_clp"], reverse=True)
         return capital_inmovilizado
 
