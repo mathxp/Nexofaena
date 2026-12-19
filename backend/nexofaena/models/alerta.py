@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 from .inventario import Inventario
@@ -18,7 +19,22 @@ class TipoAlerta(models.TextChoices):
     CERTIFICACION = "CERTIFICACION", "Vencimiento de Certificación"
 
 
+# Alertas que solo existen con el Plan Facial.
+TIPOS_ALERTA_FACIAL = (TipoAlerta.INTENTO_SUPLANTACION, TipoAlerta.ENROLAMIENTO_ROSTRO)
+
+
+class AlertaQuerySet(models.QuerySet):
+    def visibles(self):
+        """Las que corresponden al plan contratado: sin el Plan Facial no se
+        muestran sus alertas antiguas (siguen guardadas en la base)."""
+        if settings.PLAN_FACIAL:
+            return self
+        return self.exclude(tipo_alerta__in=TIPOS_ALERTA_FACIAL)
+
+
 class Alerta(models.Model):
+    objects = AlertaQuerySet.as_manager()
+
     inventario = models.ForeignKey(
         Inventario,
         on_delete=models.CASCADE,

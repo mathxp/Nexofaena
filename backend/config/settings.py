@@ -215,6 +215,15 @@ N8N_TOKEN = config("N8N_TOKEN", default="")
 AUTH_USER_MODEL = "nexofaena.Usuario"
 
 # ==========================================
+# PLANES
+# ==========================================
+# Plan Facial (kiosco con reconocimiento facial): apagado, se ofrece solo el
+# Plan Digital. Apagado, la API no entrega ni acepta datos del rostro y las
+# alertas del facial no se muestran. Para reactivarlo: PLAN_FACIAL=True aquí
+# (Render) y VITE_PLAN_FACIAL=true en el frontend (Cloudflare).
+PLAN_FACIAL = config("PLAN_FACIAL", default=False, cast=bool)
+
+# ==========================================
 # DJANGO REST FRAMEWORK
 # ==========================================
 REST_FRAMEWORK = {

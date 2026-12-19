@@ -281,16 +281,18 @@ const Trabajadores = () => {
                                                 <><FaCircle className="dot-inactivo" /> Inactivo</>
                                             )}
                                         </div>
-                                        <div className={`rostro-badge ${t.face_descriptor ? 'rostro-ok' : ''}`}>
-                                            {t.face_descriptor ? 'Rostro registrado' : 'Sin rostro'}
-                                        </div>
+                                        {__PLAN_FACIAL__ && (
+                                            <div className={`rostro-badge ${t.face_descriptor ? 'rostro-ok' : ''}`}>
+                                                {t.face_descriptor ? 'Rostro registrado' : 'Sin rostro'}
+                                            </div>
+                                        )}
                                     </td>
                                     <td data-label="Acciones">
                                         <div className="action-buttons">
                                             <button onClick={() => cargarParaEdicion(t)} className="btn-icon btn-edit" title="Editar">
                                                 <FaEdit />
                                             </button>
-                                            {t.face_descriptor && (
+                                            {__PLAN_FACIAL__ && t.face_descriptor && (
                                                 <button onClick={() => reiniciarRostro(t)} className="btn-icon btn-reiniciar-rostro" title="Reiniciar rostro">
                                                     <FaUserSlash />
                                                 </button>

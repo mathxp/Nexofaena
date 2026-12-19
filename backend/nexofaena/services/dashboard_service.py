@@ -167,7 +167,7 @@ class DashboardService:
         """
         # Sin cron en producción: la primera visita del día revisa los vencimientos.
         CertificacionService.verificar_una_vez_al_dia()
-        alertas_abiertas = Alerta.objects.filter(leida=False)
+        alertas_abiertas = Alerta.objects.visibles().filter(leida=False)
         hoy = timezone.localdate()
         certificaciones = CertificacionTrabajador.objects.filter(trabajador__activo=True)
 
@@ -229,7 +229,7 @@ class DashboardService:
                     fecha__gte=inicio_mes,
                 ).aggregate(total=Sum("cantidad"))["total"] or 0
             ),
-            "alertas_activas": Alerta.objects.filter(leida=False).count(),
+            "alertas_activas": Alerta.objects.visibles().filter(leida=False).count(),
             "productos_criticos": productos_criticos,
             "productos_bajo_minimo": productos_bajo_minimo,
             "productos_sobre_stock": productos_sobre_stock,
@@ -306,7 +306,7 @@ class DashboardService:
     @staticmethod
     def obtener_alertas():
         qs = (
-            Alerta.objects.annotate(mes=TruncMonth("fecha_alerta"))
+            Alerta.objects.visibles().annotate(mes=TruncMonth("fecha_alerta"))
             .values("mes")
             .annotate(total=Count("id"))
             .order_by("mes")

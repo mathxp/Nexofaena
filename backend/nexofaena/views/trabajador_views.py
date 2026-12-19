@@ -1,9 +1,10 @@
 import math
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-
+from django.http import Http404
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -50,6 +51,12 @@ def _dueno_del_rostro(descriptor, excluir_id):
 
 class TrabajadorViewSet(viewsets.ModelViewSet):
     serializer_class = TrabajadorSerializer
+    ACCIONES_FACIALES = ("enrolar_rostro", "reiniciar_rostro", "reportar_suplantacion")
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if self.action in self.ACCIONES_FACIALES and not settings.PLAN_FACIAL:
+            raise Http404  # sin el Plan Facial estos endpoints no existen
 
     def get_permissions(self):
         # Gestionar la ficha (crear/editar/desactivar) sigue siendo solo de

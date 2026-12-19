@@ -1,5 +1,5 @@
 import { readFileSync, existsSync } from "fs";
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
@@ -38,7 +38,14 @@ const servidorConfig = {
   },
 };
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  // Plan Facial (kiosco): apagado, se ofrece solo el Plan Digital. Se reactiva
+  // con VITE_PLAN_FACIAL=true (y PLAN_FACIAL=True en el backend). Apagado, el
+  // kiosco y face-api.js ni siquiera entran al build.
+  const planFacial = loadEnv(mode, process.cwd(), "VITE_").VITE_PLAN_FACIAL === "true";
+
+  return {
+  define: { __PLAN_FACIAL__: JSON.stringify(planFacial) },
   server: servidorConfig,
   preview: servidorConfig,
   // Genera source maps sin el comentario "//# sourceMappingURL" (no se
@@ -87,7 +94,7 @@ export default defineConfig({
         // el límite de 5MB (face_recognition_model-shard1 pesa ~4.2MB) —
         // sin esto, el service worker nunca los precachea y el kiosco
         // queda sin reconocimiento facial en modo offline.
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}", "models/**/*"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}", ...(planFacial ? ["models/**/*"] : [])],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       },
     }),
@@ -105,4 +112,5 @@ export default defineConfig({
       },
     }),
   ],
+};
 });

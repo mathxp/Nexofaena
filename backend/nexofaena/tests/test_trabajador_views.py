@@ -8,7 +8,7 @@ from nexofaena.tests.base import crear_trabajador, crear_usuario
 DESCRIPTOR_VALIDO = [0.01 * i for i in range(128)]
 
 
-@override_settings(TELEGRAM_NOTIFICACIONES_ACTIVAS=False)
+@override_settings(TELEGRAM_NOTIFICACIONES_ACTIVAS=False, PLAN_FACIAL=True)
 class EnrolarRostroTests(APITestCase):
     def setUp(self):
         self.trabajador = crear_trabajador()
@@ -59,7 +59,7 @@ class EnrolarRostroTests(APITestCase):
         self.assertEqual(respuesta.status_code, status.HTTP_401_UNAUTHORIZED)
 
 
-@override_settings(TELEGRAM_NOTIFICACIONES_ACTIVAS=False)
+@override_settings(TELEGRAM_NOTIFICACIONES_ACTIVAS=False, PLAN_FACIAL=True)
 class ReportarSuplantacionTests(APITestCase):
     def setUp(self):
         self.trabajador = crear_trabajador()
@@ -82,7 +82,7 @@ class ReportarSuplantacionTests(APITestCase):
 DESCRIPTOR_OTRA_PERSONA = [0.5 - 0.01 * i for i in range(128)]
 
 
-@override_settings(TELEGRAM_NOTIFICACIONES_ACTIVAS=False)
+@override_settings(TELEGRAM_NOTIFICACIONES_ACTIVAS=False, PLAN_FACIAL=True)
 class ProteccionEnrolamientoTests(APITestCase):
     """El RUT no es secreto: el kiosco no puede dejar que cualquiera que lo
     conozca reemplace o duplique el rostro de otra persona."""
@@ -146,7 +146,7 @@ class ProteccionEnrolamientoTests(APITestCase):
         self.assertIn(self.trabajador.rut, alerta.mensaje)
 
 
-@override_settings(TELEGRAM_NOTIFICACIONES_ACTIVAS=False)
+@override_settings(TELEGRAM_NOTIFICACIONES_ACTIVAS=False, PLAN_FACIAL=True)
 class ReiniciarRostroTests(APITestCase):
     def setUp(self):
         self.trabajador = crear_trabajador(face_descriptor=DESCRIPTOR_VALIDO)

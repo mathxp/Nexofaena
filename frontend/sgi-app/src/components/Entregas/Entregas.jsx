@@ -22,6 +22,7 @@ import { useGeolocalizacion } from '../../hooks/useGeolocalizacion';
 import { sincronizarEntregasPendientes as sincronizarEntregasPendientesCompartido } from '../../services/entregasOffline';
 import './Entregas.css';
 import { PROPS_ENTERO, entero } from '../../utils/numeros';
+import { normalizarRut } from '../../utils/rut';
 
 const formatoCLP = new Intl.NumberFormat('es-CL', {
   style: 'currency',
@@ -58,6 +59,23 @@ const Entregas = () => {
   const [busquedaProducto, setBusquedaProducto] = useState('');
 
   const sigCanvas = useRef({});
+  const enviandoRef = useRef(false);
+  const [enviando, setEnviando] = useState(false);
+  const [versionFirma, setVersionFirma] = useState(0);
+
+  // En celulares la ventana cambia de alto al hacer scroll o abrir el teclado:
+  // eso no debe borrar la firma. Solo si cambia el ancho (girar el equipo) se
+  // rehace el recuadro, porque el trazo quedaría corrido.
+  useEffect(() => {
+    let ancho = window.innerWidth;
+    const alRedimensionar = () => {
+      if (window.innerWidth === ancho) return;
+      ancho = window.innerWidth;
+      setVersionFirma((v) => v + 1);
+    };
+    window.addEventListener('resize', alRedimensionar);
+    return () => window.removeEventListener('resize', alRedimensionar);
+  }, []);
   const { capturar: capturarGeolocalizacion, estado: estadoGps, error: errorGps } = useGeolocalizacion();
 
   useEffect(() => {
@@ -125,6 +143,7 @@ const Entregas = () => {
 
       await db.cache_trabajadores.bulkPut(resTrab.data);
       await db.cache_inventario.bulkPut(resInv.data);
+      await db.cache_bodegas.bulkPut(resBodegas.data);
 
       setIsOffline(false);
       setError('');
@@ -140,6 +159,7 @@ const Entregas = () => {
 
         setTrabajadores(localTrab);
         setInventario(localInv);
+        setBodegas(await db.cache_bodegas.toArray());
         return;
       }
 
@@ -170,17 +190,19 @@ const Entregas = () => {
     setError('');
     setExito('');
 
-    const texto = rutBusqueda.toLowerCase().trim();
+    // El RUT es la única identificación: tiene que calzar completo. Con una
+    // coincidencia parcial la entrega podía quedar a nombre de otra persona.
+    const rut = normalizarRut(rutBusqueda);
+    const encontrado = rut && trabajadores.find((t) => normalizarRut(t.rut) === rut);
 
-    const encontrado = trabajadores.find((t) =>
-      t.rut?.toLowerCase().includes(texto)
-    );
+    setTrabajadorSeleccionado(encontrado && encontrado.activo !== false ? encontrado : null);
 
-    if (encontrado) {
-      setTrabajadorSeleccionado(encontrado);
-    } else {
-      setTrabajadorSeleccionado(null);
-      setError('❌ Trabajador no encontrado.');
+    if (!rut) {
+      setError('⚠️ Escribe el RUT del trabajador.');
+    } else if (!encontrado) {
+      setError('❌ Trabajador no encontrado. Escribe el RUT completo, con dígito verificador.');
+    } else if (encontrado.activo === false) {
+      setError(`❌ ${encontrado.nombres} ${encontrado.apellido_paterno} está inactivo: no se le puede entregar.`);
     }
   };
 
@@ -292,6 +314,19 @@ const Entregas = () => {
     }
 
     return null;
+  };
+
+  // Un doble toque no debe registrar la entrega dos veces.
+  const confirmarEntrega = async () => {
+    if (enviandoRef.current) return;
+    enviandoRef.current = true;
+    setEnviando(true);
+    try {
+      await handleSubmit();
+    } finally {
+      enviandoRef.current = false;
+      setEnviando(false);
+    }
   };
 
   const handleSubmit = async () => {
@@ -505,9 +540,14 @@ const Entregas = () => {
 
             <input
               type="text"
-              placeholder="Ingrese RUT del trabajador"
+              placeholder="RUT del trabajador, ej: 12345678-9"
+              autoComplete="off"
               value={rutBusqueda}
-              onChange={(e) => setRutBusqueda(e.target.value)}
+              onChange={(e) => {
+                // Otro RUT es otra persona: se descarta la anterior y su firma.
+                setRutBusqueda(e.target.value);
+                setTrabajadorSeleccionado(null);
+              }}
               onKeyDown={(e) => e.key === 'Enter' && handleBuscarRut()}
             />
 
@@ -708,7 +748,9 @@ const Entregas = () => {
 
                 <div className="signature-pad-wrapper">
                   <SignatureCanvas
+                    key={versionFirma}
                     ref={sigCanvas}
+                    clearOnResize={false}
                     penColor="#0f2647"
                     canvasProps={{ className: 'sigCanvas' }}
                   />
@@ -729,8 +771,11 @@ const Entregas = () => {
             {estadoGps === 'inactivo' && <span>La ubicación se captura al confirmar la entrega.</span>}
           </div>
 
-          <button className="btn-confirmar-main" onClick={handleSubmit}>
-            CONFIRMAR ENTREGA
+          {/* También aquí: el aviso de arriba queda fuera de la vista al confirmar. */}
+          {error && <div className="alert alert-error" role="alert">{error}</div>}
+
+          <button className="btn-confirmar-main" onClick={confirmarEntrega} disabled={enviando}>
+            {enviando ? 'REGISTRANDO…' : 'CONFIRMAR ENTREGA'}
           </button>
         </>
       )}

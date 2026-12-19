@@ -8,6 +8,8 @@ const OPCIONES_GPS = {
   maximumAge: 30000,
 };
 
+const ESPERA_MAXIMA_MS = 10000;
+
 const mensajeError = (err) => {
   switch (err.code) {
     case err.PERMISSION_DENIED:
@@ -46,8 +48,17 @@ export function useGeolocalizacion() {
       setEstado('capturando');
       setError('');
 
+      // El timeout del navegador no corre mientras espera que alguien responda
+      // el permiso de ubicación: sin este límite la entrega quedaba pegada.
+      const limite = setTimeout(() => {
+        setEstado('error');
+        setError('No se respondió el permiso de ubicación.');
+        resolve(null);
+      }, ESPERA_MAXIMA_MS);
+
       navigator.geolocation.getCurrentPosition(
         (posicion) => {
+          clearTimeout(limite);
           const punto = {
             latitud: posicion.coords.latitude,
             longitud: posicion.coords.longitude,
@@ -59,6 +70,7 @@ export function useGeolocalizacion() {
           resolve(punto);
         },
         (err) => {
+          clearTimeout(limite);
           setEstado('error');
           setError(mensajeError(err));
           resolve(null);

@@ -5,6 +5,7 @@ import Sidebar from './components/Sidebar/Sidebar';
 import ProtectedRoute from './components/ProtectedRoute';
 import RoleProtectedRoute from './components/RoleProtectedRoute';
 import lazyConRecarga from './utils/lazyConRecarga';
+import { useServidorDespierto } from './hooks/useServidorDespierto';
 import { MarcaNexoFaena } from './components/Marca/LogoNexoFaena';
 
 // Cada ruta se carga bajo demanda (code-splitting): el bundle inicial ya no
@@ -26,7 +27,8 @@ const Alertas = lazyConRecarga(() => import('./components/Alertas/Alertas'));
 const Reportes = lazyConRecarga(() => import('./components/Reportes/Reportes'));
 const Certificaciones = lazyConRecarga(() => import('./components/Certificaciones/Certificaciones'));
 const AuditoriasInventario = lazyConRecarga(() => import('./components/AuditoriasInventario/AuditoriasInventario'));
-const Kiosco = lazyConRecarga(() => import('./components/Kiosco/Kiosco'));
+// Solo con el Plan Facial (ver vite.config.js).
+const Kiosco = __PLAN_FACIAL__ ? lazyConRecarga(() => import('./components/Kiosco/Kiosco')) : null;
 
 // Misma pantalla de arranque que index.html (sus estilos .nx-arranque viven
 // ahí): así no hay salto visual entre la carga inicial y la de cada ruta.
@@ -49,6 +51,8 @@ const LayoutConSidebar = () => {
 };
 
 function App() {
+  useServidorDespierto();
+
   return (
     <Router>
       <Suspense fallback={<PageLoader />}>
@@ -68,9 +72,11 @@ function App() {
             <Route
               path="/kiosco"
               element={
-                <RoleProtectedRoute allowedRoles={['Administrador', 'Bodeguero']}>
-                  <Kiosco />
-                </RoleProtectedRoute>
+                __PLAN_FACIAL__ ? (
+                  <RoleProtectedRoute allowedRoles={['Administrador', 'Bodeguero']}>
+                    <Kiosco />
+                  </RoleProtectedRoute>
+                ) : <Navigate to="/entregas" replace />
               }
             />
 

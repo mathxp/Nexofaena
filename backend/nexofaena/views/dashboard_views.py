@@ -21,6 +21,9 @@ class AlertaViewSet(viewsets.ModelViewSet):
     serializer_class = AlertaSerializer
     permission_classes = [IsBodeguero]
 
+    def get_queryset(self):
+        return super().get_queryset().visibles()
+
 
 class DashboardResumenView(APIView):
     permission_classes = [IsSupervisor]

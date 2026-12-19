@@ -1,18 +1,17 @@
 import { useEffect } from 'react';
 
-import api from '../../../api';
+import api from '../api';
 
 // Render (plan gratis) duerme el servidor tras 15 min sin tráfico. Con un
-// aviso cada 10 min nunca llega a dormirse mientras el kiosco esté abierto.
+// aviso cada 10 min nunca llega a dormirse mientras la app esté abierta.
 const INTERVALO_MS = 10 * 60 * 1000;
 
 /**
- * Mantiene despierto el servidor mientras el kiosco está abierto.
+ * Mantiene despierto el servidor mientras la app está abierta.
  *
- * Sin esto, tras un rato sin uso, el primer trabajador reconocido esperaba
- * cerca de un minuto (el servidor arrancando) antes de ver el menú. El
- * primer aviso sale apenas se abre el kiosco, mientras cargan los modelos
- * faciales, para que el servidor ya esté listo cuando llegue alguien.
+ * Sin esto, tras un rato sin uso, la primera acción esperaba cerca de un
+ * minuto (el servidor arrancando). El primer aviso sale al abrir la app,
+ * incluso en el login, para que ya esté listo al entrar.
  */
 export function useServidorDespierto() {
   useEffect(() => {

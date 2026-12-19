@@ -313,7 +313,7 @@ class TelegramBotService:
         urgentes = sum(1 for r in recomendaciones if r["probabilidad_quiebre"] >= UMBRAL_RIESGO_ALTO)
         por_agotarse = sum(1 for q in datos.get("quiebre_stock", []) if q["probabilidad_quiebre"] >= UMBRAL_RIESGO_ALTO)
         anomalias = datos.get("anomalias_consumo", [])
-        alertas_abiertas = Alerta.objects.filter(leida=False, tipo_alerta__in=TIPOS_ALERTA_BOT).count()
+        alertas_abiertas = Alerta.objects.visibles().filter(leida=False, tipo_alerta__in=TIPOS_ALERTA_BOT).count()
 
         inicio_dia = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
         entregado_hoy = MovimientoInventario.objects.filter(
@@ -408,7 +408,7 @@ class TelegramBotService:
 
     @staticmethod
     def _alertas():
-        base = Alerta.objects.filter(leida=False, tipo_alerta__in=TIPOS_ALERTA_BOT).order_by("-fecha_alerta")
+        base = Alerta.objects.visibles().filter(leida=False, tipo_alerta__in=TIPOS_ALERTA_BOT).order_by("-fecha_alerta")
 
         total = base.count()
         abiertas = list(base[:MAX_RESULTADOS])
@@ -613,7 +613,7 @@ class TelegramBotService:
         alerta.leida = True
         alerta.save(update_fields=["leida"])
 
-        quedan = Alerta.objects.filter(leida=False, tipo_alerta__in=TIPOS_ALERTA_BOT).count()
+        quedan = Alerta.objects.visibles().filter(leida=False, tipo_alerta__in=TIPOS_ALERTA_BOT).count()
         botones = [[{"text": f"🚨 Ver alertas restantes ({quedan})", "callback_data": "alertas"}]] if quedan else []
 
         return _con_menu(

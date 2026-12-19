@@ -1,3 +1,4 @@
+from django.conf import settings
 from rest_framework import serializers
 from nexofaena.models.trabajador import Trabajador
 
@@ -30,6 +31,14 @@ class TrabajadorSerializer(serializers.ModelSerializer):
             "face_descriptor",
             "face_enrolado_en",
         ]
+
+    def get_fields(self):
+        campos = super().get_fields()
+        if not settings.PLAN_FACIAL:
+            # Dato biométrico: sin el Plan Facial no sale nunca por la API.
+            campos.pop("face_descriptor")
+            campos.pop("face_enrolado_en")
+        return campos
 
     def validate_rut(self, value: str) -> str:
         value = value.strip().upper()

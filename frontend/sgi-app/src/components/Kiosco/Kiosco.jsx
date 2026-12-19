@@ -23,7 +23,6 @@ import { db } from '../../db';
 import { useGeolocalizacion } from '../../hooks/useGeolocalizacion';
 import { sincronizarEntregasPendientes } from '../../services/entregasOffline';
 import { useWakeLock } from './hooks/useWakeLock';
-import { useServidorDespierto } from './hooks/useServidorDespierto';
 import { useConexionKiosco } from './hooks/useConexionKiosco';
 import { useDatosKioscoCache } from './hooks/useDatosKioscoCache';
 import { useReconocimientoFacial } from './hooks/useReconocimientoFacial';
@@ -64,7 +63,6 @@ const Kiosco = () => {
   const { capturar: capturarGeolocalizacion } = useGeolocalizacion();
   const isOffline = useConexionKiosco();
   useWakeLock();
-  useServidorDespierto();
 
   const { trabajadores, inventario, bodegas, unidadesDisponibles, cargarDatos } = useDatosKioscoCache();
 
