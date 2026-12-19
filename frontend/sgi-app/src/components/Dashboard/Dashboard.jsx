@@ -20,7 +20,6 @@ import {
   FaBook,
   FaChevronRight,
   FaHourglassHalf,
-  FaIdCard,
 } from 'react-icons/fa';
 
 import {
@@ -108,7 +107,7 @@ const ROLES_CON_ALERTAS = ['Administrador', 'Supervisor', 'Bodeguero'];
 
 const tonoAlerta = (tipo) => {
   if (['STOCK_CRITICO', 'INTENTO_SUPLANTACION', 'VENCIMIENTO'].includes(tipo)) return 'rojo';
-  if (['STOCK_BAJO', 'ANOMALIA_CONSUMO', 'MANTENIMIENTO', 'CIERRE_TURNO', 'CERTIFICACION'].includes(tipo)) return 'ambar';
+  if (['STOCK_BAJO', 'ANOMALIA_CONSUMO', 'MANTENIMIENTO', 'CIERRE_TURNO'].includes(tipo)) return 'ambar';
   return 'azul';
 };
 
@@ -122,7 +121,6 @@ const haceCuanto = (iso) => {
 
 const OPERATIVO_VACIO = {
   trabajadores_activos: 0, productos_bajo_minimo: 0, alertas_abiertas: 0, radios_por_devolver: 0, alertas_recientes: [],
-  certificaciones_vencidas: 0, certificaciones_por_vencer: 0,
 };
 
 // Estado de "¿para cuántos días alcanza?" comparado con lo que tarda el proveedor.
@@ -573,18 +571,6 @@ const Dashboard = () => {
           <span><FaBroadcastTower /> <strong className="pg-num">{operativo.radios_por_devolver}</strong> radios por devolver</span>
           <span><FaExclamationTriangle /> <strong className="pg-num">{operativo.productos_bajo_minimo}</strong> productos bajo el mínimo</span>
           <span><FaUserFriends /> <strong className="pg-num">{operativo.trabajadores_activos}</strong> trabajadores activos</span>
-          {(operativo.certificaciones_vencidas > 0 || operativo.certificaciones_por_vencer > 0) && (
-            <button type="button" className="pg-operacion-enlace" onClick={() => navigate('/certificaciones')}>
-              <FaIdCard />
-              {operativo.certificaciones_vencidas > 0 && (
-                <><strong className="pg-num">{operativo.certificaciones_vencidas}</strong> certificaciones vencidas</>
-              )}
-              {operativo.certificaciones_vencidas > 0 && operativo.certificaciones_por_vencer > 0 && ' · '}
-              {operativo.certificaciones_por_vencer > 0 && (
-                <><strong className="pg-num">{operativo.certificaciones_por_vencer}</strong> por vencer</>
-              )}
-            </button>
-          )}
         </div>
       )}
 

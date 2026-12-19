@@ -17,7 +17,6 @@ from .views.telegram_views import TelegramEstadoVinculacionView, TelegramGenerar
 from .views.telegram_webhook_views import telegram_webhook
 from .views.n8n_views import N8nResolverAlertaView
 from .views.salud_views import SaludView
-from .views.certificacion_views import CertificacionTrabajadorViewSet
 
 router = DefaultRouter()
 
@@ -28,7 +27,6 @@ router.register(r"inventario", InventarioViewSet, basename="inventario")
 router.register(r"alertas", AlertaViewSet, basename="alerta")
 router.register(r"bodegas", BodegaViewSet, basename="bodega")
 router.register(r"movimientos", MovimientoInventarioViewSet, basename="movimiento")
-router.register(r"certificaciones", CertificacionTrabajadorViewSet, basename="certificacion")
 router.register(r"entregas-epp", EntregaEPPViewSet, basename="entrega-epp")
 router.register(r"detalles-entrega-epp", DetalleEntregaEPPViewSet, basename="detalle-entrega-epp")
 router.register(r"unidades-activo", UnidadActivoViewSet, basename="unidad-activo")

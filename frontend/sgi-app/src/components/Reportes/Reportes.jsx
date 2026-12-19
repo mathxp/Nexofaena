@@ -23,6 +23,7 @@ import api from '../../api';
 import ReporteConsumoTurno from '../ReporteConsumoTurno/ReporteConsumoTurno';
 import './Reportes.css';
 import { entero } from '../../utils/numeros';
+import BotonComprobante from '../BotonComprobante';
 
 const REGISTROS_POR_PAGINA = 15;
 
@@ -445,6 +446,7 @@ const ReporteEntregas = () => {
                     <th>Fecha</th>
                     <th>Estado</th>
                     <th>Indicadores</th>
+                    <th>Comprobante</th>
                   </tr>
                 </thead>
 
@@ -479,12 +481,13 @@ const ReporteEntregas = () => {
                               {!pendiente && !vencimiento && <span className="tag-ninguno">—</span>}
                             </div>
                           </td>
+                          <td data-label="Comprobante"><BotonComprobante entrega={e} /></td>
                         </tr>
                       );
                     })
                   ) : (
                     <tr>
-                      <td colSpan="9" className="empty-state">
+                      <td colSpan="10" className="empty-state">
                         No se encontraron entregas con estos filtros.
                       </td>
                     </tr>

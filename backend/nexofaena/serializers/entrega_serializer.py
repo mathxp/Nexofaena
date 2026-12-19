@@ -79,6 +79,7 @@ class EntregaEPPSerializer(serializers.ModelSerializer):
 
     trabajador_nombre = serializers.SerializerMethodField()
     trabajador_rut = serializers.SerializerMethodField()
+    trabajador_cargo = serializers.CharField(source="trabajador.cargo", read_only=True)
     usuario_nombre = serializers.CharField(source="usuario.username", read_only=True)
     bodega_nombre = serializers.CharField(source="bodega.nombre", read_only=True)
     valor_total = serializers.SerializerMethodField()
@@ -90,6 +91,7 @@ class EntregaEPPSerializer(serializers.ModelSerializer):
             "trabajador",
             "trabajador_nombre",
             "trabajador_rut",
+            "trabajador_cargo",
             "usuario",
             "usuario_nombre",
             "bodega",

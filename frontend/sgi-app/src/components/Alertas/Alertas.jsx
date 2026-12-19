@@ -38,7 +38,7 @@ const clasificarStock = (item) => {
 };
 
 const TIPOS_URGENTES = ['STOCK_CRITICO', 'VENCIMIENTO', 'CIERRE_TURNO'];
-const TIPOS_AVISO = ['STOCK_BAJO', 'ANOMALIA_CONSUMO', 'MANTENIMIENTO', 'CERTIFICACION'];
+const TIPOS_AVISO = ['STOCK_BAJO', 'ANOMALIA_CONSUMO', 'MANTENIMIENTO'];
 
 const badgeParaTipo = (tipo) => {
   if (TIPOS_URGENTES.includes(tipo)) return 'urgente';
@@ -675,7 +675,6 @@ const Alertas = () => {
               <option value="STOCK_CRITICO">Stock Crítico</option>
               <option value="STOCK_BAJO">Stock Bajo</option>
               <option value="VENCIMIENTO">Vencimiento</option>
-              <option value="CERTIFICACION">Vencimiento de Certificación</option>
               <option value="ANOMALIA_CONSUMO">Anomalía de Consumo</option>
               <option value="MANTENIMIENTO">Mantenimiento</option>
               <option value="CIERRE_TURNO">Cierre de Turno</option>

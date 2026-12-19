@@ -20,6 +20,9 @@ logger = logging.getLogger("nexofaena")
 class EntregaEPPViewSet(LimiteListaMixin, viewsets.ModelViewSet):
     serializer_class = EntregaEPPSerializer
     permission_classes = [IsAuthenticated]
+    # Una entrega firmada es un respaldo: se crea y se consulta, pero no se
+    # edita ni se borra por la API (tampoco devolvería el stock).
+    http_method_names = ["get", "post", "head", "options"]
 
     def get_queryset(self):
         queryset = (

@@ -739,10 +739,3 @@
 .pg-duracion-barra i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text-soft); border-radius: 2px; }
 .pg-duracion-pronto span { background: var(--pg-ambar); }
 .pg-duracion-pedir_ya span, .pg-duracion-agotado span { background: var(--pg-rojo); }
-
-.pg-operacion-enlace {
-    display: inline-flex; align-items: center; gap: 7px;
-    padding: 0; border: none; background: none; color: inherit; font: inherit; cursor: pointer;
-}
-.pg-operacion-enlace svg { color: var(--pg-ambar); }
-.pg-operacion-enlace:hover { color: var(--text); text-decoration: underline; }

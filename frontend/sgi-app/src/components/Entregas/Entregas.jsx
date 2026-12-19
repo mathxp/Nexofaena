@@ -23,6 +23,7 @@ import { sincronizarEntregasPendientes as sincronizarEntregasPendientesCompartid
 import './Entregas.css';
 import { PROPS_ENTERO, entero } from '../../utils/numeros';
 import { normalizarRut } from '../../utils/rut';
+import BotonComprobante from '../BotonComprobante';
 
 const formatoCLP = new Intl.NumberFormat('es-CL', {
   style: 'currency',
@@ -61,6 +62,7 @@ const Entregas = () => {
   const sigCanvas = useRef({});
   const enviandoRef = useRef(false);
   const [enviando, setEnviando] = useState(false);
+  const [ultimaEntrega, setUltimaEntrega] = useState(null);
   const [versionFirma, setVersionFirma] = useState(0);
 
   // En celulares la ventana cambia de alto al hacer scroll o abrir el teclado:
@@ -407,7 +409,8 @@ const Entregas = () => {
 
     try {
       if (!isOffline && navigator.onLine) {
-        await api.post('/entregas-epp/', payloadServidor);
+        const res = await api.post('/entregas-epp/', payloadServidor);
+        setUltimaEntrega(res.data?.data || null);
 
         if (hayUnidades) {
           const codigos = Object.values(unidadesSeleccionadas).map((u) => u.codigo).join(', ');
@@ -498,6 +501,12 @@ const Entregas = () => {
 
       {error && <div className="alert alert-error">{error}</div>}
       {exito && <div className="alert alert-success">{exito}</div>}
+      {ultimaEntrega && !trabajadorSeleccionado && (
+        <div className="comprobante-listo">
+          <span>Entrega <strong>#{ultimaEntrega.id}</strong> de <strong>{ultimaEntrega.trabajador_nombre}</strong> firmada.</span>
+          <BotonComprobante entrega={ultimaEntrega} texto="Descargar comprobante" />
+        </div>
+      )}
 
       <div className="step-card">
         <div className="step-header">
@@ -794,13 +803,14 @@ const Entregas = () => {
               <th>Ítems</th>
               <th>Valor</th>
               <th>Firma</th>
+              <th>Comprobante</th>
             </tr>
           </thead>
 
           <tbody>
             {entregas.length === 0 ? (
               <tr>
-                <td colSpan="8" className="text-center-padded">
+                <td colSpan="9" className="text-center-padded">
                   No hay entregas registradas.
                 </td>
               </tr>
@@ -860,6 +870,8 @@ const Entregas = () => {
                         <span className="text-muted">Sin firma</span>
                       )}
                     </td>
+
+                    <td><BotonComprobante entrega={entrega} /></td>
                   </tr>
                 );
               })

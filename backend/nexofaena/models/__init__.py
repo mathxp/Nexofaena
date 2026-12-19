@@ -7,7 +7,6 @@ from .unidad_activo import UnidadActivo
 from .entrega import EntregaEPP, DetalleEntregaEPP
 from .movimiento_inventario import MovimientoInventario
 from .alerta import Alerta
-from .certificacion import CertificacionTrabajador
 from .invitacion import InvitacionRegistro
 from .auditoria_inventario import AuditoriaInventario, DetalleAuditoriaInventario
 from .telegram_bot import TelegramVinculo, TelegramCodigoVinculacion, TelegramEstadoBot

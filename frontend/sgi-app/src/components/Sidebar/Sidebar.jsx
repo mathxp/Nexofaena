@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import {
   FaTachometerAlt, FaTools, FaBoxes, FaBuilding,
   FaExchangeAlt, FaUserFriends, FaBell, FaClipboardCheck,
-  FaFileAlt, FaSignOutAlt, FaUserCircle, FaBars, FaTimes, FaUndo, FaIdCard
+  FaFileAlt, FaSignOutAlt, FaUserCircle, FaBars, FaTimes, FaUndo
 } from 'react-icons/fa';
 
 import api, { limpiarCacheApi } from '../../api';
@@ -104,12 +104,6 @@ const Sidebar = () => {
       icon: <FaClipboardCheck />,
       label: 'Auditorías',
       roles: ['Administrador', 'Supervisor', 'Bodeguero'],
-    },
-    {
-      path: '/certificaciones',
-      icon: <FaIdCard />,
-      label: 'Certificaciones',
-      roles: ['Administrador', 'Supervisor'],
     },
     {
       path: '/reportes',

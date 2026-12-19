@@ -1,7 +1,6 @@
 import logging
 import threading
 import time
-from datetime import timedelta
 
 from django.conf import settings
 from django.core.cache import cache
@@ -15,8 +14,6 @@ from nexofaena.models.inventario import Inventario
 from nexofaena.models.movimiento_inventario import MovimientoInventario
 from nexofaena.models.entrega import DetalleEntregaEPP, EntregaEPP
 from nexofaena.models.alerta import Alerta
-from nexofaena.models.certificacion import DIAS_AVISO_VENCIMIENTO, CertificacionTrabajador
-from nexofaena.services.certificacion_service import CertificacionService
 from nexofaena.services.ml_service import MLService
 
 CACHE_KEY_DASHBOARD = "nexofaena:dashboard:resumen"
@@ -165,11 +162,7 @@ class DashboardService:
         inventario, los trabajadores y las alertas completos solo para
         contarlos en el navegador.
         """
-        # Sin cron en producción: la primera visita del día revisa los vencimientos.
-        CertificacionService.verificar_una_vez_al_dia()
         alertas_abiertas = Alerta.objects.visibles().filter(leida=False)
-        hoy = timezone.localdate()
-        certificaciones = CertificacionTrabajador.objects.filter(trabajador__activo=True)
 
         return {
             "trabajadores_activos": Trabajador.objects.filter(activo=True).count(),
@@ -177,10 +170,6 @@ class DashboardService:
                 estado=True, stock_minimo__gt=0, stock_actual__lte=F("stock_minimo"),
             ).count(),
             "alertas_abiertas": alertas_abiertas.count(),
-            "certificaciones_vencidas": certificaciones.filter(fecha_vencimiento__lt=hoy).count(),
-            "certificaciones_por_vencer": certificaciones.filter(
-                fecha_vencimiento__gte=hoy, fecha_vencimiento__lte=hoy + timedelta(days=DIAS_AVISO_VENCIMIENTO),
-            ).count(),
             "radios_por_devolver": DetalleEntregaEPP.objects.filter(
                 unidad_activo__isnull=False, devuelto=False, entrega__estado="COMPLETADA",
             ).count(),
