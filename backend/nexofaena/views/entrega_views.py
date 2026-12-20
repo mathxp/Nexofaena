@@ -1,6 +1,9 @@
 import logging
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
 
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -38,10 +41,43 @@ class EntregaEPPViewSet(LimiteListaMixin, viewsets.ModelViewSet):
         if len(mes) == 7 and mes[4] == "-" and mes[:4].isdigit() and mes[5:].isdigit():
             queryset = queryset.filter(fecha_entrega__year=int(mes[:4]), fecha_entrega__month=int(mes[5:]))
 
+        # ?fecha=AAAA-MM-DD (día local) y ?trabajador=<id>
+        fecha = parse_date(self.request.GET.get("fecha", "") or "")
+        if fecha:
+            queryset = queryset.filter(fecha_entrega__date=fecha)
+
+        trabajador = self.request.GET.get("trabajador", "")
+        if trabajador.isdigit():
+            queryset = queryset.filter(trabajador_id=trabajador)
+
         return queryset
+
+    @staticmethod
+    def _geolocalizacion(data):
+        """Coordenadas del dispositivo, o nada si vienen incompletas o corruptas
+        (el GPS es evidencia extra: nunca impide registrar la entrega)."""
+        try:
+            latitud, longitud = float(data["latitud"]), float(data["longitud"])
+            if not (-90 <= latitud <= 90 and -180 <= longitud <= 180):
+                return None
+            precision = data.get("precision_metros")
+            return {
+                "latitud": Decimal(f"{latitud:.7f}"),
+                "longitud": Decimal(f"{longitud:.7f}"),
+                "precision_metros": float(precision) if precision is not None else None,
+                "geolocalizacion_capturada_en": parse_datetime(str(data.get("geolocalizacion_capturada_en") or "")),
+            }
+        except (KeyError, TypeError, ValueError):
+            return None
 
     def create(self, request, *args, **kwargs):
         data = request.data
+        clave = str(data.get("clave_cliente") or "")[:40]
+
+        # Reenvío de una entrega que ya había llegado (se perdió la respuesta).
+        repetida = self.get_queryset().filter(clave_cliente=clave, usuario=request.user).first() if clave else None
+        if repetida:
+            return Response({"success": True, "message": "La entrega ya estaba registrada.", "data": self.get_serializer(repetida).data})
 
         try:
             entrega = EntregaService.crear_entrega(
@@ -53,12 +89,15 @@ class EntregaEPPViewSet(LimiteListaMixin, viewsets.ModelViewSet):
                 estado=data.get("estado", "COMPLETADA"),
                 canal=data.get("canal", "BODEGA"),
                 detalles=data.get("detalles", []),
+                fecha_sin_conexion=data.get("fecha_sin_conexion"),
+                clave_cliente=clave,
+                geolocalizacion=self._geolocalizacion(data),
             )
         except ValidationError as e:
             logger.warning(
-                "Entrega rechazada | usuario=%s | data=%s | error=%s",
+                "Entrega rechazada | usuario=%s | trabajador=%s | error=%s",
                 request.user.username,
-                data,
+                data.get("trabajador"),
                 e.messages,
             )
 
@@ -114,6 +153,9 @@ class DetalleEntregaEPPViewSet(viewsets.ReadOnlyModelViewSet):
             # radios) para que pueda devolverlos ahí mismo, sin bodeguero.
             queryset = queryset.filter(entrega__trabajador_id=trabajador)
 
+        if self.request.GET.get("devueltas") == "hoy":
+            return queryset.filter(devuelto=True, fecha_devolucion__date=timezone.localdate()).order_by("-fecha_devolucion")
+
         if pendientes is not None:
             es_pendiente = pendientes.lower() in ["true", "1", "si", "sí"]
             queryset = queryset.filter(devuelto=not es_pendiente)
@@ -125,12 +167,16 @@ class DetalleEntregaEPPViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=["post"])
     def devolver(self, request, pk=None):
+        estado = request.data.get("estado_devolucion", "OPERATIVA")
+        if estado in ("DAÑADA", "PERDIDA") and not str(request.data.get("observacion", "")).strip():
+            return Response({"detail": "Escribe qué pasó con el equipo."}, status=status.HTTP_400_BAD_REQUEST)
+
         try:
             detalle = EntregaService.registrar_devolucion(
                 detalle_id=pk,
                 usuario_id=request.user.id,
                 observacion=request.data.get("observacion", ""),
-                estado_devolucion=request.data.get("estado_devolucion", "OPERATIVA"),
+                estado_devolucion=estado,
             )
         except ValidationError as e:
             return Response(

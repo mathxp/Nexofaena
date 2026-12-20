@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
     FaUser, FaEdit, FaTrashAlt, FaCircle, FaSearch,
     FaUserPlus, FaUsers, FaUndo, FaChevronLeft, FaChevronRight, FaUserSlash,
@@ -11,6 +12,7 @@ const TRABAJADORES_POR_PAGINA = 12;
 const estadoInicial = {
     rut: '', nombres: '', apellido_paterno: '', apellido_materno: '',
     cargo: '', telefono: '', correo: '', fecha_ingreso: '',
+    talla_guantes: '', talla_calzado: '', talla_ropa: '',
 };
 
 const Trabajadores = () => {
@@ -45,9 +47,9 @@ const Trabajadores = () => {
         e.preventDefault();
         try {
             if (modoEdicion) {
-                await api.put(`/trabajadores/${idEdicion}/`, formData);
+                await api.put(`/trabajadores/${idEdicion}/`, { ...formData, fecha_ingreso: formData.fecha_ingreso || null });
             } else {
-                await api.post('/trabajadores/', formData);
+                await api.post('/trabajadores/', { ...formData, fecha_ingreso: formData.fecha_ingreso || null });
             }
             limpiarFormulario();
             cargarTrabajadores();
@@ -71,6 +73,9 @@ const Trabajadores = () => {
             telefono: trabajador.telefono || '',
             correo: trabajador.correo || '',
             fecha_ingreso: trabajador.fecha_ingreso || '',
+            talla_guantes: trabajador.talla_guantes || '',
+            talla_calzado: trabajador.talla_calzado || '',
+            talla_ropa: trabajador.talla_ropa || '',
         });
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
@@ -238,6 +243,13 @@ const Trabajadores = () => {
                                 <input type="email" name="correo" placeholder="correo@ejemplo.com" value={formData.correo} onChange={handleChange} className="form-input" />
                             </div>
 
+                            {[['talla_guantes', 'Talla de guantes', '9'], ['talla_calzado', 'Talla de calzado', '42'], ['talla_ropa', 'Talla de ropa', 'L']].map(([campo, etiqueta, ej]) => (
+                                <div className="input-group" key={campo}>
+                                    <label className="input-label">{etiqueta}</label>
+                                    <input type="text" name={campo} placeholder={`Ej: ${ej}`} maxLength={10} value={formData[campo]} onChange={handleChange} className="form-input" />
+                                </div>
+                            ))}
+
                         </div>
 
                         <div className="form-actions">
@@ -271,7 +283,7 @@ const Trabajadores = () => {
                             trabajadoresPagina.map((t) => (
                                 <tr key={t.id} className={!t.activo ? 'fila-inactiva' : ''}>
                                     <td data-label="RUT"><strong>{t.rut}</strong></td>
-                                    <td data-label="Nombre completo">{t.nombres} {t.apellido_paterno} {t.apellido_materno}</td>
+                                    <td data-label="Nombre completo"><Link className="np-enlace" to={`/personas/${t.id}`}>{t.nombres} {t.apellido_paterno} {t.apellido_materno}</Link></td>
                                     <td data-label="Cargo">{t.cargo}</td>
                                     <td data-label="Estado">
                                         <div className="estado-badge">

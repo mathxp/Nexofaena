@@ -8,13 +8,13 @@
 .app-layout {
     display: flex;
     min-height: 100vh;
-    background-color: #f4f7f9;
+    background-color: var(--bg);
 }
 
 /* --- SIDEBAR LATERAL (DESKTOP) --- */
 .sidebar {
     width: 250px; /* Reducido para mayor elegancia */
-    background: linear-gradient(180deg, var(--bg) 0%, var(--bg) 100%);
+    background: var(--bg-soft);
     color: white;
     display: flex;
     flex-direction: column;
@@ -36,7 +36,7 @@
     align-items: center;
     justify-content: flex-start;
     padding: 22px 22px;
-    background: var(--bg);
+    background: transparent;
     border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
@@ -88,6 +88,7 @@
     font-weight: 500;
     border-radius: 10px; /* Bordes muy redondeados */
     cursor: pointer;
+    text-align: left;
     overflow: hidden;
     transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -99,10 +100,9 @@
 }
 
 .menu-item.active {
-    background: linear-gradient(90deg, var(--brand) 0%, #3d8ff0 100%);
+    background: var(--card-alt);
     color: white;
     font-weight: 700;
-    box-shadow: 0 6px 18px rgba(31, 111, 209, 0.38); /* Resplandor naranja */
 }
 
 /* Barrita luminosa a la izquierda del ítem activo: refuerza cuál sección
@@ -115,7 +115,7 @@
     transform: translateY(-50%);
     width: 4px;
     height: 60%;
-    background: #fff;
+    background: var(--brand-light);
     border-radius: 0 4px 4px 0;
     opacity: 0.85;
 }
@@ -135,7 +135,7 @@
 /* --- FOOTER DEL SIDEBAR --- */
 .sidebar-footer {
     padding: 20px;
-    background: var(--bg); /* Más oscuro para cerrar el diseño */
+    background: transparent;
     border-top: 1px solid rgba(255, 255, 255, 0.05);
     color: #f8fafc; /* Defensivo: nada en este bloque debe heredar negro por defecto */
 }
@@ -260,4 +260,15 @@
        asomando un pedazo del chip blanco justo debajo del header. */
     .sidebar-brand { display: none; }
     .sidebar { padding-top: 65px; }
+}
+.menu-nueva {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    width: calc(100% - 30px); margin: 0 15px 16px; min-height: 50px;
+    border: none; border-radius: 10px; background: var(--brand); color: #fff;
+    font: inherit; font-size: 0.95rem; font-weight: 700; cursor: pointer;
+}
+.menu-nueva:hover { background: #2f7fe8; }
+.user-iniciales {
+    display: grid; place-items: center; flex: none; width: 38px; height: 38px;
+    border-radius: 50%; background: #1d4f91; font-size: 0.85rem; font-weight: 700;
 }

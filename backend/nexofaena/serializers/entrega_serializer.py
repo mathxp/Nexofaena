@@ -27,6 +27,8 @@ class DetalleEntregaEPPSerializer(serializers.ModelSerializer):
     trabajador_nombre = serializers.SerializerMethodField()
     trabajador_rut = serializers.SerializerMethodField()
     bodega_nombre = serializers.CharField(source="entrega.bodega.nombre", read_only=True)
+    trabajador_id = serializers.IntegerField(source="entrega.trabajador_id", read_only=True)
+    prestado_en = serializers.DateTimeField(source="entrega.fecha_entrega", read_only=True)
     dias_para_vencer = serializers.SerializerMethodField()
     subtotal = serializers.DecimalField(max_digits=14, decimal_places=0, read_only=True)
 
@@ -49,9 +51,13 @@ class DetalleEntregaEPPSerializer(serializers.ModelSerializer):
             "devuelto",
             "fecha_devolucion",
             "estado_devolucion",
+            "trabajador_id",
             "trabajador_nombre",
             "trabajador_rut",
             "bodega_nombre",
+            "prestado_en",
+            "devolver_antes_de",
+            "motivo_devolucion",
             "precio_unitario",
             "subtotal",
         ]
@@ -83,6 +89,7 @@ class EntregaEPPSerializer(serializers.ModelSerializer):
     usuario_nombre = serializers.CharField(source="usuario.username", read_only=True)
     bodega_nombre = serializers.CharField(source="bodega.nombre", read_only=True)
     valor_total = serializers.SerializerMethodField()
+    huella = serializers.CharField(read_only=True)
 
     class Meta:
         model = EntregaEPP
@@ -97,6 +104,8 @@ class EntregaEPPSerializer(serializers.ModelSerializer):
             "bodega",
             "bodega_nombre",
             "fecha_entrega",
+            "sincronizada_en",
+            "huella",
             "observacion",
             "firma_base64",
             "estado",

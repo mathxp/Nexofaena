@@ -52,7 +52,7 @@ const Login = () => {
             localStorage.removeItem('user_role');
         }
 
-        navigate('/dashboard');
+        navigate('/inicio');
     };
 
     return (

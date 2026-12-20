@@ -1,3 +1,5 @@
+import hashlib
+from datetime import UTC, timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -9,6 +11,11 @@ from .usuario import Usuario
 from .bodega import Bodega
 from .inventario import Inventario  # Importamos Inventario en lugar de EPP directo
 from .unidad_activo import UnidadActivo
+
+
+def ahora():
+    """Envoltorio para que los tests puedan simular la fecha."""
+    return timezone.now()
 
 class EntregaEPP(models.Model):
     id = models.BigAutoField(primary_key=True)
@@ -26,7 +33,16 @@ class EntregaEPP(models.Model):
     usuario = models.ForeignKey(Usuario, on_delete=models.PROTECT, related_name="entregas_registradas", verbose_name="Bodeguero/Supervisor")
     bodega = models.ForeignKey(Bodega, on_delete=models.PROTECT, related_name="entregas", verbose_name="Bodega de Origen")
     
-    fecha_entrega = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Entrega")
+    # default y no auto_now_add: una entrega hecha sin señal conserva la hora
+    # en que se firmó, no la hora en que volvió internet.
+    fecha_entrega = models.DateTimeField(default=ahora, verbose_name="Fecha de Entrega")
+    sincronizada_en = models.DateTimeField(
+        blank=True, null=True, verbose_name="Sincronizada en",
+        help_text="Solo entregas registradas sin señal: cuándo llegaron al servidor.",
+    )
+    # Identificador que crea el dispositivo: si la respuesta se pierde y la
+    # entrega se reenvía, no se registra dos veces.
+    clave_cliente = models.CharField(max_length=40, unique=True, blank=True, null=True, editable=False)
     observacion = models.TextField(blank=True, null=True, verbose_name="Observaciones")
     firma_base64 = models.TextField(blank=True, null=True, verbose_name="Firma Digital")
     estado = models.CharField(max_length=20, choices=ESTADOS_ENTREGA, default='PENDIENTE', verbose_name="Estado")
@@ -100,10 +116,34 @@ class EntregaEPP(models.Model):
             return 'dia'
         return 'noche'
 
+    @staticmethod
+    def fin_de_turno(momento):
+        """Próximo cambio de turno: plazo por defecto para devolver un préstamo."""
+        local = timezone.localtime(momento)
+        inicio_dia = getattr(settings, "TURNO_HORA_INICIO_DIA", 8)
+        inicio_noche = getattr(settings, "TURNO_HORA_INICIO_NOCHE", 20)
+        if local.hour < inicio_dia:
+            return local.replace(hour=inicio_dia, minute=0, second=0, microsecond=0)
+        if local.hour < inicio_noche:
+            return local.replace(hour=inicio_noche, minute=0, second=0, microsecond=0)
+        return (local + timedelta(days=1)).replace(hour=inicio_dia, minute=0, second=0, microsecond=0)
+
+    @property
+    def huella(self):
+        """SHA-256 de lo que se firmó. Va impresa en el comprobante: si algún
+        dato cambiara después, la huella dejaría de calzar. No incluye la
+        devolución, que es posterior a la firma."""
+        items = sorted(
+            f"{d.id}:{d.inventario_id}:{int(d.cantidad)}:{d.unidad_activo_id or ''}" for d in self.detalles.all()
+        )
+        partes = [
+            self.id, self.trabajador_id, self.usuario_id, self.bodega_id,
+            self.fecha_entrega.astimezone(UTC).isoformat(), ",".join(items), self.firma_base64 or "",
+        ]
+        return hashlib.sha256("|".join(map(str, partes)).encode()).hexdigest()
+
     def save(self, *args, **kwargs):
         if not self.turno:
-            # fecha_entrega es auto_now_add: en la creación aún no tiene valor
-            # propio en memoria, así que se usa el mismo reloj que usará el ORM.
             self.turno = self.calcular_turno(self.fecha_entrega or timezone.now())
 
         super().save(*args, **kwargs)
@@ -140,6 +180,7 @@ class DetalleEntregaEPP(models.Model):
     ESTADOS_DEVOLUCION = (
         ('OPERATIVA', 'Operativa'),
         ('DAÑADA', 'Dañada'),
+        ('PERDIDA', 'Perdida'),
     )
 
     devuelto = models.BooleanField(default=False, verbose_name="¿Devuelto?")
@@ -150,6 +191,14 @@ class DetalleEntregaEPP(models.Model):
         blank=True, null=True,
         verbose_name="Estado al Devolver",
         help_text="Condición reportada por el pañolero al recibir de vuelta el activo devolutivo.",
+    )
+
+    devolver_antes_de = models.DateTimeField(
+        blank=True, null=True, verbose_name="Devolver antes de",
+        help_text="Solo préstamos. Por defecto, el fin del turno en que se entregó.",
+    )
+    motivo_devolucion = models.TextField(
+        blank=True, default="", verbose_name="Motivo", help_text="Qué pasó, si volvió dañada o se perdió.",
     )
 
     # Trazabilidad individual: qué unidad física específica se entregó

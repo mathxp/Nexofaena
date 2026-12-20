@@ -2,6 +2,9 @@ import { Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Outlet, Navigate } from 'react-router-dom';
 
 import Sidebar from './components/Sidebar/Sidebar';
+import Secciones from './components/Sidebar/Secciones';
+import { ENTREGAN, JEFATURA, PANOL } from './utils/roles';
+import './pantallas.css';
 import ProtectedRoute from './components/ProtectedRoute';
 import RoleProtectedRoute from './components/RoleProtectedRoute';
 import lazyConRecarga from './utils/lazyConRecarga';
@@ -22,7 +25,12 @@ const Bodegas = lazyConRecarga(() => import('./components/Bodegas/Bodegas'));
 const Inventario = lazyConRecarga(() => import('./components/Inventario/Inventario'));
 const Movimientos = lazyConRecarga(() => import('./components/Movimientos/Movimientos'));
 const Entregas = lazyConRecarga(() => import('./components/Entregas/Entregas'));
-const Devoluciones = lazyConRecarga(() => import('./components/Devoluciones/Devoluciones'));
+const Prestamos = lazyConRecarga(() => import('./components/Prestamos/Prestamos'));
+const Inicio = lazyConRecarga(() => import('./components/Inicio/Inicio'));
+const Recibir = lazyConRecarga(() => import('./components/Recibir/Recibir'));
+const ConteoDelDia = lazyConRecarga(() => import('./components/ConteoDelDia/ConteoDelDia'));
+const Ficha = lazyConRecarga(() => import('./components/Ficha/Ficha'));
+const Verificar = lazyConRecarga(() => import('./components/Verificar/Verificar'));
 const Alertas = lazyConRecarga(() => import('./components/Alertas/Alertas'));
 const Reportes = lazyConRecarga(() => import('./components/Reportes/Reportes'));
 const AuditoriasInventario = lazyConRecarga(() => import('./components/AuditoriasInventario/AuditoriasInventario'));
@@ -43,6 +51,7 @@ const LayoutConSidebar = () => {
     <div className="app-layout">
       <Sidebar />
       <main className="main-content">
+        <Secciones />
         <Outlet />
       </main>
     </div>
@@ -62,6 +71,9 @@ function App() {
           <Route path="/forgot-password" element={<OlvidePassword />} />
           <Route path="/reset-password/:uid/:token" element={<ResetPassword />} />
 
+          {/* El QR de los comprobantes: cualquiera puede verificar */}
+          <Route path="/verificar/:id/:huella" element={<Verificar />} />
+
           {/* Rutas privadas */}
           <Route element={<ProtectedRoute />}>
             {/* Kiosco de autoservicio: pantalla completa, sin Sidebar — el
@@ -79,99 +91,27 @@ function App() {
               }
             />
 
+            {/* Entregar: pantalla completa, pensada para la tablet del pañol. */}
+            <Route path="/entregas" element={<RoleProtectedRoute allowedRoles={ENTREGAN}><Entregas /></RoleProtectedRoute>} />
+
             <Route element={<LayoutConSidebar />}>
-              <Route
-                path="/dashboard"
-                element={
-                  <RoleProtectedRoute allowedRoles={['Administrador', 'Supervisor', 'Bodeguero', 'Operador']}>
-                    <Dashboard />
-                  </RoleProtectedRoute>
-                }
-              />
+              <Route path="/inicio" element={<Inicio />} />
+              <Route path="/prestamos" element={<RoleProtectedRoute allowedRoles={PANOL}><Prestamos /></RoleProtectedRoute>} />
+              <Route path="/recibir" element={<RoleProtectedRoute allowedRoles={PANOL}><Recibir /></RoleProtectedRoute>} />
+              <Route path="/conteo" element={<RoleProtectedRoute allowedRoles={PANOL}><ConteoDelDia /></RoleProtectedRoute>} />
+              <Route path="/personas/:id" element={<RoleProtectedRoute allowedRoles={PANOL}><Ficha /></RoleProtectedRoute>} />
+              <Route path="/trabajadores" element={<RoleProtectedRoute allowedRoles={['Administrador']}><Trabajadores /></RoleProtectedRoute>} />
+              <Route path="/inventario" element={<RoleProtectedRoute allowedRoles={PANOL}><Inventario /></RoleProtectedRoute>} />
+              <Route path="/movimientos" element={<RoleProtectedRoute allowedRoles={PANOL}><Movimientos /></RoleProtectedRoute>} />
+              <Route path="/bodegas" element={<RoleProtectedRoute allowedRoles={PANOL}><Bodegas /></RoleProtectedRoute>} />
+              <Route path="/auditorias-inventario" element={<RoleProtectedRoute allowedRoles={PANOL}><AuditoriasInventario /></RoleProtectedRoute>} />
+              <Route path="/alertas" element={<RoleProtectedRoute allowedRoles={PANOL}><Alertas /></RoleProtectedRoute>} />
+              <Route path="/reportes" element={<RoleProtectedRoute allowedRoles={JEFATURA}><Reportes /></RoleProtectedRoute>} />
+              <Route path="/dashboard" element={<RoleProtectedRoute allowedRoles={JEFATURA}><Dashboard /></RoleProtectedRoute>} />
 
-              {/* El Panel Gerencial se unió al Dashboard: la dirección antigua redirige. */}
+              {/* Direcciones antiguas */}
               <Route path="/dashboard-gerencial" element={<Navigate to="/dashboard" replace />} />
-
-              <Route
-                path="/trabajadores"
-                element={
-                  <RoleProtectedRoute allowedRoles={['Administrador']}>
-                    <Trabajadores />
-                  </RoleProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/bodegas"
-                element={
-                  <RoleProtectedRoute allowedRoles={['Administrador', 'Supervisor', 'Bodeguero']}>
-                    <Bodegas />
-                  </RoleProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/inventario"
-                element={
-                  <RoleProtectedRoute allowedRoles={['Administrador', 'Supervisor', 'Bodeguero']}>
-                    <Inventario />
-                  </RoleProtectedRoute>
-                }
-              />
-              <Route
-                path="/auditorias-inventario"
-                element={
-                  <RoleProtectedRoute allowedRoles={['Administrador', 'Supervisor', 'Bodeguero']}>
-                    <AuditoriasInventario />
-                  </RoleProtectedRoute>
-                }
-              />
-              <Route
-                path="/movimientos"
-                element={
-                  <RoleProtectedRoute allowedRoles={['Administrador', 'Supervisor', 'Bodeguero']}>
-                    <Movimientos />
-                  </RoleProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/entregas"
-                element={
-                  <RoleProtectedRoute allowedRoles={['Administrador', 'Bodeguero']}>
-                    <Entregas />
-                  </RoleProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/devoluciones"
-                element={
-                  <RoleProtectedRoute allowedRoles={['Administrador', 'Bodeguero']}>
-                    <Devoluciones />
-                  </RoleProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/alertas"
-                element={
-                  <RoleProtectedRoute allowedRoles={['Administrador', 'Supervisor', 'Bodeguero']}>
-                    <Alertas />
-                  </RoleProtectedRoute>
-                }
-              />
-
-              <Route
-                path="/reportes"
-                element={
-                  <RoleProtectedRoute allowedRoles={['Administrador', 'Supervisor']}>
-                    <Reportes />
-                  </RoleProtectedRoute>
-                }
-              />
-
-
+              <Route path="/devoluciones" element={<Navigate to="/prestamos" replace />} />
             </Route>
           </Route>
         </Routes>

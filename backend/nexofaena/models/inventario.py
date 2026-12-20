@@ -1,3 +1,4 @@
+import re
 from django.db import models
 from .bodega import Bodega
 from decimal import Decimal
@@ -86,6 +87,12 @@ class Inventario(models.Model):
     estado = models.BooleanField(default=True, verbose_name="¿Activo?")
     fecha_creacion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Creación")
     fecha_actualizacion = models.DateTimeField(auto_now=True, verbose_name="Última Actualización")
+
+    @property
+    def categoria(self):
+        """La categoría va en la descripción: "Casco — EPP, uso operacional"."""
+        encontrada = re.search(r"—\s*([^,]+),", self.descripcion or "")
+        return encontrada.group(1).strip() if encontrada else "Otros"
 
     class Meta:
         db_table = "inventario"

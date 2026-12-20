@@ -1,50 +1,53 @@
 import api from '../api';
 import { db } from '../db';
 
+export const contarPendientes = () => db.entregas_pendientes.where({ sincronizado: 0 }).count();
+
+/** Guarda en el equipo una entrega hecha sin señal, con su hora real. */
+export const guardarEntregaPendiente = (payload) =>
+  db.entregas_pendientes.add({
+    payload, trabajador_id: payload.trabajador, fecha: payload.fecha_sin_conexion, sincronizado: 0,
+  });
+
+// Formato anterior a guardar el payload completo: puede quedar alguna en un equipo.
+const convertirAntigua = (e) => ({
+  trabajador: e.trabajador_id,
+  bodega: e.bodega_id,
+  firma_base64: e.firma_base64,
+  observacion: e.observacion || '',
+  canal: e.canal || 'BODEGA',
+  latitud: e.latitud,
+  longitud: e.longitud,
+  precision_metros: e.precision_metros,
+  geolocalizacion_capturada_en: e.geolocalizacion_capturada_en,
+  fecha_sin_conexion: e.fecha,
+  clave_cliente: `local-${e.trabajador_id}-${e.fecha}`.slice(0, 40),
+  detalles: Object.keys(e.productos || {}).map((id) => ({ inventario: parseInt(id, 10), cantidad: e.productos[id], talla: '' })),
+});
+
+let enCurso = null;
+
 /**
- * Reenvía al backend las entregas que quedaron guardadas localmente
- * mientras no había conexión. Se llama al reconectar (evento 'online') y
- * al montar Entregas.jsx.
+ * Envía las entregas guardadas en el equipo. Cada una lleva su clave, así que
+ * reenviarla no la duplica. Devuelve { enviadas, rechazadas }: una rechazada
+ * (ej. ya no había stock) queda guardada con su motivo para resolverla.
  */
-export async function sincronizarEntregasPendientes() {
-  const pendientes = await db.entregas_pendientes.where({ sincronizado: 0 }).toArray();
-  if (pendientes.length === 0) return 0;
-
-  let sincronizadas = 0;
-
-  for (const entrega of pendientes) {
-    try {
-      await api.post('/entregas-epp/', {
-        trabajador: entrega.trabajador_id,
-        usuario: entrega.usuario_id,
-        bodega: entrega.bodega_id,
-        firma_base64: entrega.firma_base64,
-        observacion: entrega.observacion || 'Entrega sincronizada desde modo offline',
-        estado: 'COMPLETADA',
-        // Entregas guardadas offline antes de este campo no tienen "canal"
-        // en IndexedDB — caen a BODEGA (el valor por defecto del backend)
-        // en vez de perder la sincronización.
-        canal: entrega.canal || 'BODEGA',
-        // La coordenada viaja tal cual se capturó en terreno al momento de
-        // la entrega, no la del dispositivo al reconectar: eso es lo que
-        // la hace válida como evidencia de auditoría.
-        latitud: entrega.latitud,
-        longitud: entrega.longitud,
-        precision_metros: entrega.precision_metros,
-        geolocalizacion_capturada_en: entrega.geolocalizacion_capturada_en,
-        detalles: Object.keys(entrega.productos).map((productoId) => ({
-          inventario: parseInt(productoId),
-          cantidad: entrega.productos[productoId],
-          talla: 'N/A',
-        })),
-      });
-
-      await db.entregas_pendientes.delete(entrega.id);
-      sincronizadas += 1;
-    } catch (err) {
-      console.error('Error sincronizando entrega:', err);
+export function sincronizarEntregasPendientes() {
+  enCurso ??= (async () => {
+    const pendientes = await db.entregas_pendientes.where({ sincronizado: 0 }).toArray();
+    const rechazadas = [];
+    let enviadas = 0;
+    for (const entrega of pendientes) {
+      try {
+        await api.post('/entregas-epp/', entrega.payload || convertirAntigua(entrega));
+        await db.entregas_pendientes.delete(entrega.id);
+        enviadas += 1;
+      } catch (err) {
+        if (err.response?.status === 400) rechazadas.push(err.response.data?.detail || 'Entrega rechazada.');
+        else break; // sin señal o servidor caído: se intenta después
+      }
     }
-  }
-
-  return sincronizadas;
+    return { enviadas, rechazadas };
+  })().finally(() => { enCurso = null; });
+  return enCurso;
 }

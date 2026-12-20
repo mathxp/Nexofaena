@@ -13,40 +13,40 @@
        negro azulado de fondo, azul marino de marca y la N azul/celeste. */
 
     /* --- Superficies --- */
-    --bg: #050b18;
-    --bg-soft: #081429;
-    --card: #0f2647;
-    --card-alt: #16335d;
-    --input: #0a1a33;
-    --border: rgba(91, 178, 255, 0.1);
-    --border-strong: rgba(91, 178, 255, 0.2);
+    --bg: #07111f;
+    --bg-soft: #0b1a2e;
+    --card: #0f2138;
+    --card-alt: #143259;
+    --input: #0a1728;
+    --border: #1c3354;
+    --border-strong: #264673;
 
     /* --- Marca --- */
-    --brand: #1f6fd1;
-    --brand-light: #5bb2ff;
+    --brand: #2370d6;
+    --brand-light: #5aaefb;
     --brand-strong: #1858a8;
     --brand-soft: rgba(31, 111, 209, 0.15);
     --brand-glow: rgba(31, 111, 209, 0.45);
-    --navy: #0f2647;
+    --navy: #0f2138;
     --slate: #3d4b63;
-    --gradient-brand: linear-gradient(135deg, #1f6fd1 0%, #3d8ff0 100%);
-    --gradient-brand-hover: linear-gradient(135deg, #2a7ce0 0%, #5ba3f5 100%);
+    --gradient-brand: #2370d6;
+    --gradient-brand-hover: #2f7fe8;
 
     /* --- Semánticos --- */
-    --success: #10b981;
-    --success-soft: rgba(16, 185, 129, 0.15);
-    --warning: #f59e0b;
-    --warning-soft: rgba(245, 158, 11, 0.15);
-    --danger: #ef4444;
-    --danger-soft: rgba(239, 68, 68, 0.15);
+    --success: #22a06b;
+    --success-soft: rgba(34, 160, 107, 0.2);
+    --warning: #fbbf24;
+    --warning-soft: rgba(251, 191, 36, 0.16);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.18);
     --info: #60a5fa;
     --info-soft: rgba(96, 165, 250, 0.15);
     --purple: #7c3aed;
     --purple-soft: rgba(124, 58, 237, 0.15);
 
     /* --- Texto --- */
-    --text: #ffffff;
-    --text-soft: #9aabc4;
+    --text: #e8eef7;
+    --text-soft: #93a4bd;
     --text-faint: #6b7d99;
 
     /* --- Elevación (sombras con profundidad real, no solo blur plano) --- */

@@ -632,6 +632,7 @@ class Command(BaseCommand):
                     talla=random.choice(tallas[inventario.id]) if inventario.id in tallas else "",
                     precio_unitario=inventario.precio_unitario,
                     fecha_vencimiento_vida_util=vencimiento, unidad_activo=unidad,
+                    devolver_antes_de=EntregaEPP.fin_de_turno(momento) if unidad else None,
                 )
                 detalles.append(detalle)
                 mover(

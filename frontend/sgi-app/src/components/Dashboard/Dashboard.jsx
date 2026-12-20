@@ -524,7 +524,7 @@ const Dashboard = () => {
     <div className="pg">
       <header className="pg-encabezado">
         <div>
-          <h1 className="pg-titulo">Dashboard</h1>
+          <h1 className="pg-titulo">Análisis del pañol</h1>
           <p className="pg-subtitulo">
             {esGerencia ? 'Lo más importante de la bodega, explicado en simple.' : 'Resumen de la operación del pañol.'}
             {actualizadoEn && (

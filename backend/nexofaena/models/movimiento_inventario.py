@@ -3,7 +3,7 @@ from .bodega import Bodega
 from .inventario import Inventario
 from .usuario import Usuario
 from .trabajador import Trabajador # Necesario para trazar quién recibió el EPP
-from .entrega import EntregaEPP # Para vincular salidas automáticas
+from .entrega import EntregaEPP, ahora # Para vincular salidas automáticas
 
 class MovimientoInventario(models.Model):
     """
@@ -69,7 +69,7 @@ class MovimientoInventario(models.Model):
         max_digits=12, decimal_places=0, null=True, blank=True, verbose_name="Stock Después (destino)",
     )
 
-    fecha = models.DateTimeField(auto_now_add=True, verbose_name="Fecha y Hora")
+    fecha = models.DateTimeField(default=ahora, verbose_name="Fecha y Hora")
     observacion = models.TextField(blank=True, null=True, verbose_name="Observación")
 
     class Meta:

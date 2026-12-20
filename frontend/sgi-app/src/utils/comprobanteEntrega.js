@@ -1,145 +1,88 @@
 import { entero } from './numeros';
+import { cuando, diaHora, hora } from './fechas';
+import { rutVisible } from './rut';
+import { cargarPdf, datosEnColumnas, encabezado, ESTILO_TABLA, GRIS, pieDePagina, recortarFirma, TINTA } from './pdf';
 
-const AZUL = [15, 38, 71];
-const GRIS = [95, 107, 125];
-const TEXTO = [25, 32, 44];
+export const folioDe = (entrega) => `E-${new Date(entrega.fecha_entrega).getFullYear()}-${String(entrega.id).padStart(6, '0')}`;
 
-// El recuadro de firma es mucho más ancho que el trazo: se recorta al trazo
-// para que en el papel se vea del tamaño de una firma.
-const recortarFirma = (src) =>
-  new Promise((resolve) => {
-    const img = new Image();
-    img.onerror = () => resolve(null);
-    img.onload = () => {
-      const lienzo = document.createElement('canvas');
-      lienzo.width = img.width;
-      lienzo.height = img.height;
-      const ctx = lienzo.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(img, 0, 0);
-      const { data } = ctx.getImageData(0, 0, img.width, img.height);
-
-      let x1 = img.width, y1 = img.height, x2 = -1, y2 = -1;
-      for (let y = 0; y < img.height; y += 1) {
-        for (let x = 0; x < img.width; x += 1) {
-          const i = (y * img.width + x) * 4;
-          const esTrazo = data[i + 3] > 40 && data[i] + data[i + 1] + data[i + 2] < 700;
-          if (esTrazo) {
-            x1 = Math.min(x1, x); x2 = Math.max(x2, x);
-            y1 = Math.min(y1, y); y2 = Math.max(y2, y);
-          }
-        }
-      }
-      if (x2 < 0) return resolve(null);
-
-      const margen = 6;
-      const ancho = x2 - x1 + 1 + margen * 2;
-      const alto = y2 - y1 + 1 + margen * 2;
-      const recorte = document.createElement('canvas');
-      recorte.width = ancho;
-      recorte.height = alto;
-      recorte.getContext('2d').drawImage(img, x1 - margen, y1 - margen, ancho, alto, 0, 0, ancho, alto);
-      return resolve({ src: recorte.toDataURL('image/png'), ancho, alto });
-    };
-    img.src = src;
-  });
-
-const fechaHora = (iso) =>
-  new Date(iso).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-
-const fechaCorta = (iso) => iso.split('-').reverse().join('-');
-
-const observacionDe = (d) => {
-  const notas = [];
-  if (d.unidad_activo_codigo) notas.push(`Equipo ${d.unidad_activo_codigo}`);
-  if (d.es_devolutivo) notas.push(d.devuelto ? 'Devuelto' : 'Se debe devolver');
-  if (d.fecha_vencimiento_vida_util) notas.push(`Cambiar antes del ${fechaCorta(d.fecha_vencimiento_vida_util)}`);
-  return notas.join(' · ') || '-';
+const tipoDe = (d) => {
+  if (!d.es_devolutivo) return d.fecha_vencimiento_vida_util ? `Entrega · cambiar antes del ${d.fecha_vencimiento_vida_util.split('-').reverse().join('-')}` : 'Entrega';
+  return d.devolver_antes_de ? `Préstamo · devolver ${diaHora(d.devolver_antes_de)}` : 'Préstamo';
 };
 
 /**
- * Comprobante de una entrega con la firma del trabajador: reemplaza el
- * formulario en papel. Recibe la entrega tal como la devuelve la API.
+ * Registro de una entrega con la firma del trabajador, un QR para comprobar
+ * que es auténtico y la huella (SHA-256) de lo firmado.
  */
 export async function descargarComprobante(entrega) {
-  // Bajo demanda: jsPDF pesa y la mayoría de las entregas no lo necesita.
-  const [{ jsPDF }, { default: autoTable }, firma] = await Promise.all([
-    import('jspdf'),
-    import('jspdf-autotable'),
+  const [{ doc, autoTable }, firma, { default: QRCode }] = await Promise.all([
+    cargarPdf(),
     entrega.firma_base64 ? recortarFirma(entrega.firma_base64) : null,
+    import('qrcode'),
   ]);
-
-  const doc = new jsPDF({ format: 'letter' });
   const ancho = doc.internal.pageSize.getWidth();
   const alto = doc.internal.pageSize.getHeight();
-  const M = 18;
-  const numero = String(entrega.id).padStart(6, '0');
+  const M = 16;
+  const folio = folioDe(entrega);
 
-  doc.setFillColor(...AZUL).rect(0, 0, ancho, 28, 'F');
-  doc.setTextColor(255, 255, 255).setFont('helvetica', 'bold').setFontSize(15);
-  doc.text('Comprobante de entrega de EPP y materiales', M, 13);
-  doc.setFont('helvetica', 'normal').setFontSize(9).text('NexoFaena SGI · Control de pañol', M, 20);
-  doc.setFont('helvetica', 'bold').setFontSize(13).text(`N° ${numero}`, ancho - M, 16, { align: 'right' });
-
-  const datos = [
-    ['Trabajador', entrega.trabajador_nombre],
-    ['RUT', entrega.trabajador_rut],
-    ['Cargo', entrega.trabajador_cargo || '-'],
-    ['Fecha y hora', fechaHora(entrega.fecha_entrega)],
-    ['Bodega', entrega.bodega_nombre],
-    ['Entregado por', entrega.usuario_nombre],
-  ];
-  datos.forEach(([etiqueta, valor], i) => {
-    const x = i < 3 ? M : ancho / 2 + 4;
-    const y = 40 + (i % 3) * 11;
-    doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(...GRIS).text(etiqueta, x, y);
-    doc.setFont('helvetica', 'bold').setFontSize(10.5).setTextColor(...TEXTO).text(String(valor ?? '-'), x, y + 5);
-  });
+  let y = encabezado(
+    doc, 'Registro de entrega de EPP y herramientas',
+    'Ley 16.744 art. 68 · D.S. N° 594 art. 53 · Documento electrónico según Ley 19.799',
+    [`Folio ${folio}`, diaHora(entrega.fecha_entrega)],
+  );
+  y = datosEnColumnas(doc, y, [
+    ['Trabajador', entrega.trabajador_nombre], ['RUT', rutVisible(entrega.trabajador_rut)], ['Cargo', entrega.trabajador_cargo],
+    ['Fecha y hora', diaHora(entrega.fecha_entrega)], ['Bodega', entrega.bodega_nombre], ['Entregado por', entrega.usuario_nombre],
+  ]);
 
   autoTable(doc, {
-    startY: 76,
-    margin: { left: M, right: M, bottom: 22 },
-    head: [['Código', 'Producto', 'Cantidad', 'Observación']],
-    body: (entrega.detalles || []).map((d) => [d.producto_codigo, d.producto_nombre, entero(d.cantidad), observacionDe(d)]),
-    theme: 'grid',
-    headStyles: { fillColor: AZUL, textColor: 255, fontStyle: 'bold' },
-    styles: { fontSize: 9.5, cellPadding: 3, textColor: TEXTO, lineColor: [215, 221, 230] },
-    columnStyles: { 0: { cellWidth: 28 }, 2: { cellWidth: 22, halign: 'center' }, 3: { cellWidth: 58 } },
+    ...ESTILO_TABLA,
+    startY: y,
+    head: [['ELEMENTO', 'CÓDIGO', 'CANT.', 'TIPO']],
+    body: (entrega.detalles || []).map((d) => [
+      d.producto_nombre + (d.talla && d.talla !== 'N/A' ? ` · T${d.talla}` : ''),
+      d.unidad_activo_codigo || d.producto_codigo, entero(d.cantidad), tipoDe(d),
+    ]),
+    columnStyles: { 0: { fontStyle: 'bold' }, 1: { cellWidth: 30 }, 2: { cellWidth: 16, halign: 'center' }, 3: { cellWidth: 62 } },
   });
 
-  // La declaración y la firma van siempre juntas en la misma hoja.
-  let y = doc.lastAutoTable.finalY + 12;
-  if (y + 62 > alto - 16) {
+  // Declaración, firma y QR van siempre juntos en la misma hoja.
+  y = doc.lastAutoTable.finalY + 8;
+  if (y + 84 > alto - 18) {
     doc.addPage();
-    y = 24;
+    y = 20;
   }
-
+  doc.setFillColor(246, 249, 253).roundedRect(M, y, ancho - M * 2, 17, 2, 2, 'F');
+  doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(...TINTA);
+  doc.text(doc.splitTextToSize('El trabajador declara recibir los elementos individualizados en buen estado, se compromete a usarlos correctamente y a devolver las herramientas prestadas en la fecha indicada.', ancho - M * 2 - 10), M + 5, y + 7);
   if (entrega.estado && entrega.estado !== 'COMPLETADA') {
-    doc.setFont('helvetica', 'bold').setFontSize(11).setTextColor(190, 30, 30).text(`ENTREGA ${entrega.estado}`, ancho - M, y, { align: 'right' });
+    doc.setFont('helvetica', 'bold').setTextColor(190, 30, 30).text(`ENTREGA ${entrega.estado}`, M, y + 25);
   }
-  doc.setFont('helvetica', 'normal').setFontSize(10).setTextColor(...TEXTO);
-  doc.text('Declaro haber recibido conforme los elementos detallados en este comprobante.', M, y);
 
-  const cajaAncho = 80;
-  const cajaAlto = 30;
-  const base = y + 8 + cajaAlto;
+  const base = y + 55;
+  const caja = { w: 92, h: 27 };
   if (firma) {
-    const escala = Math.min(cajaAncho / firma.ancho, cajaAlto / firma.alto);
-    const w = firma.ancho * escala;
-    const h = firma.alto * escala;
-    doc.addImage(firma.src, 'PNG', M + (cajaAncho - w) / 2, base - h, w, h);
+    const escala = Math.min(caja.w / firma.ancho, caja.h / firma.alto);
+    doc.addImage(firma.src, 'PNG', M + (caja.w - firma.ancho * escala) / 2, base - 2 - firma.alto * escala, firma.ancho * escala, firma.alto * escala);
   } else {
-    doc.setTextColor(...GRIS).text('Sin firma registrada', M + cajaAncho / 2, base - 4, { align: 'center' });
+    doc.setFont('helvetica', 'normal').setTextColor(...GRIS).text('Sin firma registrada', M, base - 4);
   }
-  doc.setDrawColor(...GRIS).setLineWidth(0.3).line(M, base + 2, M + cajaAncho, base + 2);
-  doc.setFont('helvetica', 'bold').setFontSize(9.5).setTextColor(...TEXTO).text(entrega.trabajador_nombre, M + cajaAncho / 2, base + 7, { align: 'center' });
-  doc.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(...GRIS).text(`RUT ${entrega.trabajador_rut} · Firma del trabajador`, M + cajaAncho / 2, base + 12, { align: 'center' });
+  doc.setDrawColor(...TINTA).setLineWidth(0.3).line(M, base, M + 118, base);
+  doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(...TINTA).text('Firma del trabajador', M, base + 5);
+  if (firma) doc.setFont('helvetica', 'normal').setTextColor(...GRIS).text(`capturada en pantalla a las ${hora(entrega.fecha_entrega)}`, M + 34, base + 5);
 
-  const paginas = doc.getNumberOfPages();
-  for (let p = 1; p <= paginas; p += 1) {
-    doc.setPage(p).setFontSize(7.5).setTextColor(...GRIS);
-    doc.text(`Comprobante N° ${numero} · Descargado el ${fechaHora(new Date())}`, M, alto - 10);
-    doc.text(`Página ${p} de ${paginas}`, ancho - M, alto - 10, { align: 'right' });
-  }
+  const qr = await QRCode.toDataURL(`${window.location.origin}/verificar/${entrega.id}/${entrega.huella}`, { margin: 0, width: 320 });
+  doc.addImage(qr, 'PNG', ancho - M - 32, base - 29, 32, 32);
+  doc.setFontSize(8).setTextColor(...GRIS).text('Escanee para verificar', ancho - M - 16, base + 7, { align: 'center' });
 
-  doc.save(`Comprobante_${numero}_${String(entrega.trabajador_nombre).replace(/\s+/g, '_')}.pdf`);
+  doc.setFontSize(7.5);
+  const evidencia = [
+    entrega.latitud ? `Ubicación al firmar (GPS): ${Number(entrega.latitud).toFixed(5)}, ${Number(entrega.longitud).toFixed(5)}` : null,
+    entrega.sincronizada_en ? `Registrado sin conexión · sincronizado ${cuando(entrega.sincronizada_en)} (${diaHora(entrega.sincronizada_en)})` : null,
+    `Huella del documento (SHA-256): ${entrega.huella}`,
+  ].filter(Boolean);
+  evidencia.forEach((linea, i) => doc.text(linea, M, base + 16 + i * 4.5));
+
+  pieDePagina(doc, `Folio ${folio}`);
+  doc.save(`Comprobante_${folio}_${String(entrega.trabajador_nombre).replace(/\s+/g, '_')}.pdf`);
 }

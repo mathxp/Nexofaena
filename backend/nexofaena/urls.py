@@ -17,6 +17,9 @@ from .views.telegram_views import TelegramEstadoVinculacionView, TelegramGenerar
 from .views.telegram_webhook_views import telegram_webhook
 from .views.n8n_views import N8nResolverAlertaView
 from .views.salud_views import SaludView
+from .views.panol_views import (
+    ConteoDelDiaView, FichaTrabajadorView, InicioView, RecepcionDetalleView, RecepcionesView, VerificarComprobanteView,
+)
 
 router = DefaultRouter()
 
@@ -33,7 +36,13 @@ router.register(r"unidades-activo", UnidadActivoViewSet, basename="unidad-activo
 router.register(r"auditorias-inventario", AuditoriaInventarioViewSet, basename="auditoria-inventario")
 
 urlpatterns = [
+    path("trabajadores/<int:pk>/ficha/", FichaTrabajadorView.as_view(), name="ficha_trabajador"),
     path("", include(router.urls)),
+    path("inicio/", InicioView.as_view(), name="inicio"),
+    path("recepciones/", RecepcionesView.as_view(), name="recepciones"),
+    path("recepciones/<int:pk>/", RecepcionDetalleView.as_view(), name="recepcion_detalle"),
+    path("conteo-del-dia/", ConteoDelDiaView.as_view(), name="conteo_del_dia"),
+    path("verificar/<int:pk>/<str:huella>/", VerificarComprobanteView.as_view(), name="verificar_comprobante"),
     path("salud/", SaludView.as_view(), name="salud"),
     path("dashboard/resumen/", DashboardResumenView.as_view(), name="dashboard_resumen"),
     path("dashboard/operativo/", DashboardOperativoView.as_view(), name="dashboard_operativo"),

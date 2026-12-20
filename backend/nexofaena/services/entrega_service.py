@@ -4,7 +4,9 @@ from datetime import timedelta
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
+from nexofaena.models.alerta import Alerta, TipoAlerta
 from nexofaena.models.entrega import EntregaEPP, DetalleEntregaEPP
 from nexofaena.models.inventario import Inventario
 from nexofaena.models.movimiento_inventario import MovimientoInventario
@@ -27,7 +29,8 @@ class EntregaService:
     @staticmethod
     @transaction.atomic
     def crear_entrega(*, trabajador_id, usuario_id, bodega_id, detalles,
-                       firma_base64=None, observacion="", estado="COMPLETADA", canal="BODEGA"):
+                       firma_base64=None, observacion="", estado="COMPLETADA", canal="BODEGA",
+                       fecha_sin_conexion=None, clave_cliente=None, geolocalizacion=None):
         if not trabajador_id or not usuario_id or not bodega_id:
             raise ValidationError("Trabajador, usuario y bodega son obligatorios.")
 
@@ -39,7 +42,14 @@ class EntregaService:
         except Trabajador.DoesNotExist:
             raise ValidationError("El trabajador no existe.")
 
+        ahora = timezone.now()
+        fecha = EntregaService._fecha_real(fecha_sin_conexion, ahora)
+
         entrega = EntregaEPP.objects.create(
+            fecha_entrega=fecha,
+            sincronizada_en=ahora if fecha_sin_conexion else None,
+            clave_cliente=clave_cliente or None,
+            **(geolocalizacion or {}),
             trabajador_id=trabajador_id,
             usuario_id=usuario_id,
             bodega_id=bodega_id,
@@ -50,7 +60,7 @@ class EntregaService:
         )
         entrega.trabajador = trabajador  # evita re-consultar el trabajador por cada detalle
 
-        hoy = timezone.now().date()
+        hoy = timezone.localtime(fecha).date()
 
         for item in detalles:
             inventario_id = item.get("inventario")
@@ -88,22 +98,20 @@ class EntregaService:
                         f"Las unidades individuales de {producto.nombre} se entregan de a una."
                     )
 
-                # No puede retirar un devolutivo nuevo mientras deba otro:
-                # si no lo devuelve primero, no queda claro cuál de los dos
-                # le corresponde devolver después, y el stock de devolutivos
-                # queda descuadrado. Aplica parejo al kiosco de autoservicio
-                # y a una entrega manual del bodeguero, porque ambos pasan
-                # por este mismo servicio.
+                # No puede llevarse otro igual mientras deba uno: no quedaría
+                # claro cuál devolver. Sí puede tener equipos distintos a la
+                # vez (una radio y un tecle, por ejemplo).
                 tiene_pendiente = DetalleEntregaEPP.objects.filter(
                     entrega__trabajador_id=trabajador_id,
+                    inventario__nombre=producto.nombre,
                     unidad_activo__isnull=False,
                     devuelto=False,
                 ).exists()
 
                 if tiene_pendiente:
                     raise ValidationError(
-                        f"{trabajador.nombres} {trabajador.apellido_paterno} ya tiene un equipo devolutivo "
-                        "pendiente de devolver. Debe devolverlo antes de retirar otro."
+                        f"{trabajador.nombres} {trabajador.apellido_paterno} ya tiene "
+                        f"{producto.nombre} pendiente de devolver. Debe devolverlo antes de retirar otro."
                     )
 
                 try:
@@ -142,6 +150,7 @@ class EntregaService:
                 observacion=item.get("observacion", ""),
                 fecha_vencimiento_vida_util=fecha_vencimiento,
                 unidad_activo=unidad,
+                devolver_antes_de=EntregaEPP.fin_de_turno(fecha) if unidad else None,
                 precio_unitario=producto.precio_unitario,
             )
 
@@ -154,6 +163,7 @@ class EntregaService:
                 inventario=producto,
                 entrega=entrega,
                 trabajador_id=trabajador_id,
+                fecha=fecha,
                 tipo_movimiento="SALIDA",
                 cantidad=cantidad,
                 stock_anterior=stock_anterior,
@@ -174,8 +184,8 @@ class EntregaService:
     @staticmethod
     @transaction.atomic
     def registrar_devolucion(*, detalle_id, usuario_id, observacion="", estado_devolucion="OPERATIVA"):
-        if estado_devolucion not in ("OPERATIVA", "DAÑADA"):
-            raise ValidationError("Estado de devolución inválido: debe ser OPERATIVA o DAÑADA.")
+        if estado_devolucion not in ("OPERATIVA", "DAÑADA", "PERDIDA"):
+            raise ValidationError("Estado de devolución inválido: debe ser OPERATIVA, DAÑADA o PERDIDA.")
 
         try:
             detalle = (
@@ -203,8 +213,11 @@ class EntregaService:
 
             # Si vuelve dañada, no queda disponible para reasignar hasta que
             # pase por mantención.
-            unidad.estado = "EN_MANTENCION" if estado_devolucion == "DAÑADA" else "DISPONIBLE"
+            unidad.estado = {"DAÑADA": "EN_MANTENCION", "PERDIDA": "DE_BAJA"}.get(estado_devolucion, "DISPONIBLE")
             unidad.save(update_fields=["estado"])
+
+        if estado_devolucion == "PERDIDA":
+            return EntregaService._cerrar_prestamo_perdido(detalle, unidad, observacion)
 
         producto = Inventario.objects.select_for_update().get(id=detalle.inventario_id)
 
@@ -219,7 +232,8 @@ class EntregaService:
         detalle.devuelto = True
         detalle.fecha_devolucion = timezone.now()
         detalle.estado_devolucion = estado_devolucion
-        detalle.save(update_fields=["devuelto", "fecha_devolucion", "estado_devolucion"])
+        detalle.motivo_devolucion = observacion
+        detalle.save(update_fields=["devuelto", "fecha_devolucion", "estado_devolucion", "motivo_devolucion"])
 
         if detalle.fecha_vencimiento_vida_util:
             AlertaService.verificar_vencimiento_detalle(detalle)
@@ -249,4 +263,40 @@ class EntregaService:
 
         DashboardService.invalidar_cache()
 
+        return detalle
+
+    @staticmethod
+    def _fecha_real(fecha_dispositivo, ahora):
+        """Hora en que se firmó sin señal. Solo se confía en el reloj del
+        dispositivo dentro de lo razonable: ni futura ni de hace más de 30 días."""
+        if not fecha_dispositivo:
+            return ahora
+        fecha = parse_datetime(str(fecha_dispositivo))
+        if fecha is None or timezone.is_naive(fecha):
+            return ahora
+        return fecha if ahora - timedelta(days=30) <= fecha <= ahora else ahora
+
+    @staticmethod
+    def _cerrar_prestamo_perdido(detalle, unidad, motivo):
+        """No vuelve al stock (se descontó al prestarla): la unidad queda de
+        baja y se avisa."""
+        detalle.devuelto = True
+        detalle.fecha_devolucion = timezone.now()
+        detalle.estado_devolucion = "PERDIDA"
+        detalle.motivo_devolucion = motivo
+        detalle.save(update_fields=["devuelto", "fecha_devolucion", "estado_devolucion", "motivo_devolucion"])
+
+        trabajador = detalle.entrega.trabajador
+        codigo = unidad.codigo if unidad else detalle.inventario.codigo
+        Alerta.objects.create(
+            inventario=detalle.inventario,
+            bodega=detalle.entrega.bodega,
+            tipo_alerta=TipoAlerta.MANTENIMIENTO,
+            mensaje=(
+                f"{detalle.inventario.nombre} {codigo} se reportó PERDIDA. La tenía {trabajador.nombres} "
+                f"{trabajador.apellido_paterno}. Motivo: {motivo or 'sin detalle'}. Quedó de baja."
+            ),
+        )
+        logger.info("Préstamo perdido | detalle_id=%s | unidad=%s", detalle.id, codigo)
+        DashboardService.invalidar_cache()
         return detalle

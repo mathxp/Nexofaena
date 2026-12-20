@@ -1,12 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import {
-  FaTachometerAlt, FaTools, FaBoxes, FaBuilding,
-  FaExchangeAlt, FaUserFriends, FaBell, FaClipboardCheck,
-  FaFileAlt, FaSignOutAlt, FaUserCircle, FaBars, FaTimes, FaUndo
-} from 'react-icons/fa';
+import { LuLogOut, LuMenu, LuPlus, LuX } from 'react-icons/lu';
 
-import api, { limpiarCacheApi } from '../../api';
+import { limpiarCacheApi } from '../../api';
+import { ENTREGAN } from '../../utils/roles';
+import { MENU } from './menu';
 import LogoNexoFaena from '../Marca/LogoNexoFaena';
 import './Sidebar.css';
 
@@ -15,30 +13,9 @@ const Sidebar = () => {
   const location = useLocation();
 
   const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [alertasNoLeidas, setAlertasNoLeidas] = useState(0);
 
   const role = localStorage.getItem('user_role') || '';
   const username = localStorage.getItem('username') || 'Usuario';
-
-  useEffect(() => {
-    cargarAlertas();
-
-    const interval = setInterval(() => {
-      cargarAlertas();
-    }, 30000);
-
-    return () => clearInterval(interval);
-  }, []);
-
-  const cargarAlertas = async () => {
-    try {
-      const response = await api.get('/alertas/');
-      const data = Array.isArray(response.data) ? response.data : [];
-      setAlertasNoLeidas(data.filter((a) => !a.leida).length);
-    } catch {
-      setAlertasNoLeidas(0);
-    }
-  };
 
   const handleLogout = () => {
     localStorage.removeItem('access_token');
@@ -50,72 +27,9 @@ const Sidebar = () => {
     navigate('/');
   };
 
-  const navItems = [
-    {
-      path: '/dashboard',
-      icon: <FaTachometerAlt />,
-      label: 'Dashboard',
-      roles: ['Administrador', 'Supervisor', 'Bodeguero', 'Operador'],
-    },
-    {
-      path: '/entregas',
-      icon: <FaTools />,
-      label: 'Entregas Pañol',
-      roles: ['Administrador', 'Bodeguero'],
-    },
-    {
-      path: '/devoluciones',
-      icon: <FaUndo />,
-      label: 'Devoluciones',
-      roles: ['Administrador', 'Bodeguero'],
-    },
-    {
-      path: '/inventario',
-      icon: <FaBoxes />,
-      label: 'Inventario',
-      roles: ['Administrador', 'Supervisor', 'Bodeguero'],
-    },
-    {
-      path: '/bodegas',
-      icon: <FaBuilding />,
-      label: 'Bodegas',
-      roles: ['Administrador', 'Supervisor', 'Bodeguero'],
-    },
-    {
-      path: '/movimientos',
-      icon: <FaExchangeAlt />,
-      label: 'Movimientos',
-      roles: ['Administrador', 'Supervisor', 'Bodeguero'],
-    },
-    {
-      path: '/trabajadores',
-      icon: <FaUserFriends />,
-      label: 'Personal',
-      roles: ['Administrador'],
-    },
-    {
-      path: '/alertas',
-      icon: <FaBell />,
-      label: alertasNoLeidas > 0 ? `Alertas (${alertasNoLeidas})` : 'Alertas',
-      roles: ['Administrador', 'Supervisor', 'Bodeguero'],
-    },
-    {
-      path: '/auditorias-inventario',
-      icon: <FaClipboardCheck />,
-      label: 'Auditorías',
-      roles: ['Administrador', 'Supervisor', 'Bodeguero'],
-    },
-    {
-      path: '/reportes',
-      icon: <FaFileAlt />,
-      label: 'Reportes',
-      roles: ['Administrador', 'Supervisor'],
-    },
-  ];
-
-  const navItemsPermitidos = navItems.filter((item) =>
-    item.roles.includes(role)
-  );
+  const navItemsPermitidos = MENU.filter((item) => !item.roles || item.roles.includes(role))
+    .map((item) => ({ ...item, path: item.secciones ? item.secciones.find((x) => x.roles.includes(role))?.path : item.path }))
+    .filter((item) => item.path);
 
   return (
     <>
@@ -123,7 +37,7 @@ const Sidebar = () => {
         <LogoNexoFaena tamano="sm" />
 
         <button className="mobile-toggle" onClick={() => setIsMobileOpen(!isMobileOpen)}>
-          {isMobileOpen ? <FaTimes /> : <FaBars />}
+          {isMobileOpen ? <LuX /> : <LuMenu />}
         </button>
       </div>
 
@@ -137,7 +51,11 @@ const Sidebar = () => {
         </div>
 
         <div className="sidebar-menu">
-          <div className="menu-label">Menú Principal</div>
+          {ENTREGAN.includes(role) && (
+            <button className="menu-nueva" onClick={() => navigate('/entregas')}>
+              <LuPlus /> Nueva entrega
+            </button>
+          )}
 
           {navItemsPermitidos.map((item) => (
             <button
@@ -146,7 +64,7 @@ const Sidebar = () => {
                 navigate(item.path);
                 setIsMobileOpen(false);
               }}
-              className={`menu-item ${location.pathname === item.path ? 'active' : ''}`}
+              className={`menu-item ${(item.secciones ? item.secciones.some((x) => x.path === location.pathname) : location.pathname.startsWith(item.path) || item.otras?.some((r) => location.pathname.startsWith(r))) ? 'active' : ''}`}
             >
               <span className="menu-icon">{item.icon}</span>
               <span className="menu-text">{item.label}</span>
@@ -156,7 +74,7 @@ const Sidebar = () => {
 
         <div className="sidebar-footer">
           <div className="user-info">
-            <FaUserCircle className="user-icon" />
+            <span className="user-iniciales">{username.slice(0, 2).toUpperCase()}</span>
             <div>
               <div className="user-name">{username}</div>
               <div className="user-role">{role || 'Sin rol'}</div>
@@ -164,7 +82,7 @@ const Sidebar = () => {
           </div>
 
           <button onClick={handleLogout} className="btn-logout">
-            <FaSignOutAlt /> Cerrar Sesión
+            <LuLogOut /> Cerrar sesión
           </button>
         </div>
       </aside>

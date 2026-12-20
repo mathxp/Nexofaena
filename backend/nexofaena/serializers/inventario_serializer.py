@@ -4,6 +4,7 @@ from nexofaena.models.inventario import Inventario
 
 class InventarioSerializer(serializers.ModelSerializer):
     bodega_nombre = serializers.CharField(source="bodega.nombre", read_only=True)
+    categoria = serializers.CharField(read_only=True)
     necesita_reposicion = serializers.BooleanField(read_only=True)
     exceso_stock = serializers.BooleanField(read_only=True)
     valor_stock = serializers.DecimalField(max_digits=14, decimal_places=0, read_only=True)
@@ -13,7 +14,7 @@ class InventarioSerializer(serializers.ModelSerializer):
         model = Inventario
         fields = [
             "id", "bodega", "bodega_nombre", "codigo", "nombre",
-            "descripcion", "marca", "modelo", "unidad_medida",
+            "descripcion", "categoria", "marca", "modelo", "unidad_medida",
             "stock_actual", "stock_minimo", "stock_maximo",
             "ubicacion", "estado", "necesita_reposicion", "exceso_stock",
             "vida_util_dias", "es_devolutivo", "tiempo_reposicion_dias",

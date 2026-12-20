@@ -1,884 +1,456 @@
-import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
-import SignatureCanvas from 'react-signature-canvas';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  FaUser,
-  FaSearch,
-  FaPenFancy,
-  FaHardHat,
-  FaWifi,
-  FaSignal,
-  FaMapMarkerAlt,
-  FaUserShield,
-  FaSyncAlt,
-  FaHourglassHalf,
-  FaExternalLinkAlt,
-  FaBroadcastTower,
-} from 'react-icons/fa';
+  LuArrowRight, LuBox, LuCheck, LuChevronLeft, LuChevronRight, LuDelete, LuMinus, LuPlus, LuSearch, LuShield, LuTriangleAlert, LuWrench, LuX,
+} from 'react-icons/lu';
 
 import api from '../../api';
 import { db } from '../../db';
 import { useGeolocalizacion } from '../../hooks/useGeolocalizacion';
-import { sincronizarEntregasPendientes as sincronizarEntregasPendientesCompartido } from '../../services/entregasOffline';
-import './Entregas.css';
-import { PROPS_ENTERO, entero } from '../../utils/numeros';
-import { normalizarRut } from '../../utils/rut';
+import { contarPendientes, guardarEntregaPendiente, sincronizarEntregasPendientes } from '../../services/entregasOffline';
+import { bodegaInicial, recordarBodega } from '../../utils/elegirBodega';
+import { cuando, diaHora, diaISO, finDeTurno } from '../../utils/fechas';
+import { entero } from '../../utils/numeros';
+import { formatearRut, normalizarRut } from '../../utils/rut';
 import BotonComprobante from '../BotonComprobante';
+import Firma from '../Firma';
+import { MarcaNexoFaena } from '../Marca/LogoNexoFaena';
+import './Entregas.css';
 
-const formatoCLP = new Intl.NumberFormat('es-CL', {
-  style: 'currency',
-  currency: 'CLP',
-  maximumFractionDigits: 0,
-});
+const PASOS = ['Quién retira', 'Qué se lleva', 'Firma'];
+const TECLAS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'K', '0', 'borrar'];
+const PRESTAMOS = 'Préstamos';
 
-const formatearCLP = (valor) => formatoCLP.format(Number(valor) || 0);
+const nombreDe = (t) => `${t.nombres} ${t.apellido_paterno}`;
+const inicialesDe = (nombre) => nombre.split(' ').filter(Boolean).map((p) => p[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join('').toUpperCase();
+const sinTildes = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// Qué talla de la ficha corresponde a cada producto.
+const tallaSugerida = (producto, trabajador) => {
+  const n = sinTildes(producto.nombre);
+  if (/guante/.test(n)) return trabajador.talla_guantes || '';
+  if (/zapato|bota|calzado/.test(n)) return trabajador.talla_calzado || '';
+  if (/buzo|chaleco|overol|polera|pantalon|parka|chaqueta|camisa|traje/.test(n)) return trabajador.talla_ropa || '';
+  return null; // no lleva talla
+};
 
 const Entregas = () => {
   const navigate = useNavigate();
+  const [parametros, setParametros] = useSearchParams();
+  const firma = useRef(null);
+  const enviando = useRef(false);
+  const clave = useRef(''); // la misma en cada reintento: el servidor no duplica
+  const { capturar: capturarGps } = useGeolocalizacion();
 
-  const [entregas, setEntregas] = useState([]);
-  const [trabajadores, setTrabajadores] = useState([]);
-  const [inventario, setInventario] = useState([]);
-  const [bodegas, setBodegas] = useState([]);
-
-  const [usuarioActual, setUsuarioActual] = useState({
-    id: localStorage.getItem('user_id') ? Number(localStorage.getItem('user_id')) : null,
-    username: localStorage.getItem('username') || '',
-    rol: localStorage.getItem('user_role') || '',
-  });
-
+  const [paso, setPaso] = useState(0); // 0, 1, 2 y 3 = lista
+  const [enLinea, setEnLinea] = useState(navigator.onLine);
   const [error, setError] = useState('');
-  const [exito, setExito] = useState('');
-  const [isOffline, setIsOffline] = useState(!navigator.onLine);
+  const [aviso, setAviso] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const [porEnviar, setPorEnviar] = useState(0);
 
-  const [bodegaSeleccionada, setBodegaSeleccionada] = useState('');
-  const [rutBusqueda, setRutBusqueda] = useState('');
-  const [trabajadorSeleccionado, setTrabajadorSeleccionado] = useState(null);
-  const [productosSeleccionados, setProductosSeleccionados] = useState({});
-  const [unidadesDisponibles, setUnidadesDisponibles] = useState([]);
-  const [unidadesSeleccionadas, setUnidadesSeleccionadas] = useState({});
-  const [busquedaProducto, setBusquedaProducto] = useState('');
+  const [datos, setDatos] = useState({ trabajadores: [], inventario: [], bodegas: [], unidades: [], prestados: [], hoy: [] });
+  const [bodega, setBodega] = useState('');
+  const [rut, setRut] = useState('');
+  const [trabajador, setTrabajador] = useState(null);
+  const [ficha, setFicha] = useState(null);
+  const [carrito, setCarrito] = useState({}); // { [inventarioId]: { cantidad, talla, motivo, unidad } }
+  const [categoria, setCategoria] = useState('Todo');
+  const [busqueda, setBusqueda] = useState('');
+  const [resultado, setResultado] = useState(null);
 
-  const sigCanvas = useRef({});
-  const enviandoRef = useRef(false);
-  const [enviando, setEnviando] = useState(false);
-  const [ultimaEntrega, setUltimaEntrega] = useState(null);
-  const [versionFirma, setVersionFirma] = useState(0);
-
-  // En celulares la ventana cambia de alto al hacer scroll o abrir el teclado:
-  // eso no debe borrar la firma. Solo si cambia el ancho (girar el equipo) se
-  // rehace el recuadro, porque el trazo quedaría corrido.
-  useEffect(() => {
-    let ancho = window.innerWidth;
-    const alRedimensionar = () => {
-      if (window.innerWidth === ancho) return;
-      ancho = window.innerWidth;
-      setVersionFirma((v) => v + 1);
-    };
-    window.addEventListener('resize', alRedimensionar);
-    return () => window.removeEventListener('resize', alRedimensionar);
-  }, []);
-  const { capturar: capturarGeolocalizacion, estado: estadoGps, error: errorGps } = useGeolocalizacion();
-
-  useEffect(() => {
-    const handleOnline = () => {
-      setIsOffline(false);
-      sincronizarEntregasPendientes();
-      cargarDatos();
-    };
-
-    const handleOffline = () => {
-      setIsOffline(true);
-      setError('Sin conexión. Operando con caché local (Modo Terreno).');
-    };
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
-    cargarUsuarioActual();
-    cargarDatos();
-
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
-
-  const cargarUsuarioActual = async () => {
-    if (usuarioActual.id) return;
-    if (!navigator.onLine) return;
-
+  const cargar = useCallback(async () => {
     try {
-      const res = await api.get('/me/');
-
-      localStorage.setItem('user_id', res.data.id);
-      localStorage.setItem('username', res.data.username);
-      localStorage.setItem('user_role', res.data.rol_nombre || '');
-
-      setUsuarioActual({
-        id: res.data.id,
-        username: res.data.username,
-        rol: res.data.rol_nombre || '',
-      });
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const cargarDatos = async () => {
-    try {
-      if (!navigator.onLine) throw new Error('OFFLINE_REAL');
-
-      const [resTrab, resInv, resBodegas, resEntregas, resUnidades] = await Promise.all([
-        api.get('/trabajadores/'),
-        api.get('/inventario/'),
-        api.get('/bodegas/'),
-        api.get('/entregas-epp/?limite=10').catch(() => ({ data: [] })),
-        api.get('/unidades-activo/?estado=DISPONIBLE').catch(() => ({ data: [] })),
+      if (!navigator.onLine) throw new Error('sin señal');
+      const vacio = () => ({ data: [] });
+      const [trab, inv, bod, uni, pres, hoy] = await Promise.all([
+        api.get('/trabajadores/'), api.get('/inventario/'), api.get('/bodegas/'),
+        api.get('/unidades-activo/?estado=DISPONIBLE').catch(vacio),
+        api.get('/detalles-entrega-epp/?pendientes=true').catch(vacio),
+        api.get(`/entregas-epp/?fecha=${diaISO()}&limite=12`).catch(vacio),
       ]);
-
-      setTrabajadores(resTrab.data);
-      setInventario(resInv.data);
-      setBodegas(resBodegas.data);
-      setEntregas(resEntregas.data);
-      setUnidadesDisponibles(resUnidades.data);
-
-      await db.cache_trabajadores.bulkPut(resTrab.data);
-      await db.cache_inventario.bulkPut(resInv.data);
-      await db.cache_bodegas.bulkPut(resBodegas.data);
-
-      setIsOffline(false);
-      setError('');
+      setDatos({ trabajadores: trab.data, inventario: inv.data, bodegas: bod.data, unidades: uni.data, prestados: pres.data, hoy: hoy.data });
+      setBodega((b) => b || bodegaInicial(bod.data));
+      await Promise.all([db.cache_trabajadores.bulkPut(trab.data), db.cache_inventario.bulkPut(inv.data), db.cache_bodegas.bulkPut(bod.data)]);
     } catch (err) {
-      console.error(err);
-
-      if (!navigator.onLine || err.message === 'OFFLINE_REAL') {
-        setIsOffline(true);
-        setError('Sin conexión. Operando con caché local (Modo Terreno).');
-
-        const localTrab = await db.cache_trabajadores.toArray();
-        const localInv = await db.cache_inventario.toArray();
-
-        setTrabajadores(localTrab);
-        setInventario(localInv);
-        setBodegas(await db.cache_bodegas.toArray());
+      if (navigator.onLine && err.response) {
+        setError('No se pudieron cargar los datos. Revisa tu sesión e intenta de nuevo.');
         return;
       }
-
-      setIsOffline(false);
-
-      if (err.response?.status === 401) {
-        setError('Sesión expirada o no autorizada. Inicia sesión nuevamente.');
-      } else {
-        setError('Error al cargar datos del servidor. Revisa rutas del backend.');
-      }
+      const [trabajadores, inventario, bodegas] = await Promise.all([db.cache_trabajadores.toArray(), db.cache_inventario.toArray(), db.cache_bodegas.toArray()]);
+      setDatos({ trabajadores, inventario, bodegas, unidades: [], prestados: [], hoy: [] });
+      setBodega((b) => b || bodegaInicial(bodegas));
     }
-  };
+  }, []);
 
-  const sincronizarEntregasPendientes = async () => {
-    const pendientes = await db.entregas_pendientes.where({ sincronizado: 0 }).toArray();
-    if (pendientes.length === 0) return;
+  const sincronizar = useCallback(async () => {
+    if (!navigator.onLine || (await contarPendientes()) === 0) return;
+    const { enviadas, rechazadas } = await sincronizarEntregasPendientes();
+    if (enviadas) setAviso(`Se enviaron ${enviadas} entrega(s) que estaban guardadas en este equipo.`);
+    if (rechazadas.length) setError(`${rechazadas.length} entrega(s) guardada(s) no se pudieron registrar: ${rechazadas[0]}`);
+    setPorEnviar(await contarPendientes());
+  }, []);
 
-    setExito(`Sincronizando ${pendientes.length} entregas pendientes...`);
-
-    await sincronizarEntregasPendientesCompartido();
-
-    cargarDatos();
-    setExito('✅ Sincronización offline completada.');
-    setTimeout(() => setExito(''), 3000);
-  };
-
-  const handleBuscarRut = () => {
-    setError('');
-    setExito('');
-
-    // El RUT es la única identificación: tiene que calzar completo. Con una
-    // coincidencia parcial la entrega podía quedar a nombre de otra persona.
-    const rut = normalizarRut(rutBusqueda);
-    const encontrado = rut && trabajadores.find((t) => normalizarRut(t.rut) === rut);
-
-    setTrabajadorSeleccionado(encontrado && encontrado.activo !== false ? encontrado : null);
-
-    if (!rut) {
-      setError('⚠️ Escribe el RUT del trabajador.');
-    } else if (!encontrado) {
-      setError('❌ Trabajador no encontrado. Escribe el RUT completo, con dígito verificador.');
-    } else if (encontrado.activo === false) {
-      setError(`❌ ${encontrado.nombres} ${encontrado.apellido_paterno} está inactivo: no se le puede entregar.`);
-    }
-  };
-
-  const toggleUnidad = (unidad) => {
-    setUnidadesSeleccionadas((prev) => {
-      const nuevo = { ...prev };
-
-      if (nuevo[unidad.id]) {
-        delete nuevo[unidad.id];
-      } else {
-        nuevo[unidad.id] = {
-          inventario_id: unidad.inventario,
-          codigo: unidad.codigo,
-          producto_nombre: unidad.producto_nombre,
-        };
-      }
-
-      return nuevo;
-    });
-  };
-
-  const toggleProducto = (id) => {
-    setProductosSeleccionados((prev) => {
-      const nuevo = { ...prev };
-
-      if (nuevo[id]) {
-        delete nuevo[id];
-      } else {
-        nuevo[id] = 1;
-      }
-
-      return nuevo;
-    });
-  };
-
-  const updateCantidad = (id, cantidad) => {
-    const valor = Math.trunc(Number(cantidad));
-    if (!(valor >= 1)) return;
-
-    setProductosSeleccionados((prev) => ({
-      ...prev,
-      [id]: valor,
-    }));
-  };
-
-  const limpiarFirma = (e) => {
-    e.preventDefault();
-    sigCanvas.current.clear();
-  };
-
-  const limpiarFormulario = () => {
-    setTrabajadorSeleccionado(null);
-    setRutBusqueda('');
-    setProductosSeleccionados({});
-    setUnidadesSeleccionadas({});
-    setBodegaSeleccionada('');
-    setBusquedaProducto('');
-
-    if (sigCanvas.current) {
-      sigCanvas.current.clear();
-    }
-  };
-
-  const textoBusqueda = busquedaProducto.toLowerCase().trim();
-
-  const productosDisponibles = inventario.filter((item) => {
-    if (!bodegaSeleccionada) return false;
-    if (item.es_devolutivo) return false;
-    if (String(item.bodega) !== String(bodegaSeleccionada)) return false;
-    if (Number(item.stock_actual) <= 0) return false;
-
-    if (!textoBusqueda) return true;
-
-    return (
-      item.nombre?.toLowerCase().includes(textoBusqueda) ||
-      item.codigo?.toLowerCase().includes(textoBusqueda)
-    );
-  });
-
-  const unidadesEnBodega = unidadesDisponibles.filter((unidad) => {
-    if (!bodegaSeleccionada) return false;
-    if (String(unidad.bodega) !== String(bodegaSeleccionada)) return false;
-
-    if (!textoBusqueda) return true;
-
-    return (
-      unidad.codigo?.toLowerCase().includes(textoBusqueda) ||
-      unidad.producto_nombre?.toLowerCase().includes(textoBusqueda)
-    );
-  });
-
-  const fechaVencimiento = (vidaUtilDias) => {
-    if (!vidaUtilDias) return null;
-    const fecha = new Date();
-    fecha.setDate(fecha.getDate() + Number(vidaUtilDias));
-    return fecha.toLocaleDateString();
-  };
-
-  const validarStockSeleccionado = () => {
-    for (const productoId of Object.keys(productosSeleccionados)) {
-      const producto = inventario.find((p) => String(p.id) === String(productoId));
-      const cantidad = Number(productosSeleccionados[productoId]);
-
-      if (!producto) return `Producto ID ${productoId} no encontrado.`;
-      if (cantidad <= 0) return `Cantidad inválida para ${producto.nombre}.`;
-      if (cantidad > Number(producto.stock_actual)) {
-        return `Stock insuficiente para ${producto.nombre}. Disponible: ${entero(producto.stock_actual)}`;
-      }
-    }
-
-    return null;
-  };
-
-  // Un doble toque no debe registrar la entrega dos veces.
-  const confirmarEntrega = async () => {
-    if (enviandoRef.current) return;
-    enviandoRef.current = true;
-    setEnviando(true);
-    try {
-      await handleSubmit();
-    } finally {
-      enviandoRef.current = false;
-      setEnviando(false);
-    }
-  };
-
-  const handleSubmit = async () => {
-    setError('');
-    setExito('');
-
-    const hayUnidades = Object.keys(unidadesSeleccionadas).length > 0;
-
-    if (!usuarioActual.id) return setError('⚠️ No se pudo identificar al responsable de la entrega. Vuelve a iniciar sesión.');
-    if (!bodegaSeleccionada) return setError('⚠️ Seleccione la bodega.');
-    if (!trabajadorSeleccionado) return setError('⚠️ Debe buscar y seleccionar un trabajador.');
-    if (Object.keys(productosSeleccionados).length === 0 && !hayUnidades) {
-      return setError('⚠️ Seleccione al menos un producto o equipo a entregar.');
-    }
-    if (sigCanvas.current.isEmpty()) {
-      return setError('⚠️ La firma del trabajador es obligatoria.');
-    }
-    if (hayUnidades && (isOffline || !navigator.onLine)) {
-      return setError(
-        '⚠️ Los radios y equipos devolutivos requieren conexión para evitar asignar el mismo equipo dos veces.'
-      );
-    }
-
-    const errorStock = validarStockSeleccionado();
-    if (errorStock) return setError(`⚠️ ${errorStock}`);
-
-    const firmaBase64 = sigCanvas.current.getCanvas().toDataURL('image/png');
-
-    // Se captura recién al confirmar (no antes): es la coordenada más
-    // cercana posible al instante real de la entrega. Si el GPS falla o el
-    // permiso está denegado, geolocalizacion queda en null y la entrega
-    // igual se registra (la firma es la evidencia obligatoria, el GPS es
-    // evidencia adicional).
-    const geolocalizacion = await capturarGeolocalizacion();
-
-    const detallesProductos = Object.keys(productosSeleccionados).map((productoId) => ({
-      inventario: parseInt(productoId),
-      cantidad: productosSeleccionados[productoId],
-      talla: 'N/A',
-    }));
-
-    const detallesUnidades = Object.keys(unidadesSeleccionadas).map((unidadId) => ({
-      inventario: unidadesSeleccionadas[unidadId].inventario_id,
-      cantidad: 1,
-      talla: 'N/A',
-      unidad_activo: parseInt(unidadId),
-    }));
-
-    const payloadLocal = {
-      usuario_id: usuarioActual.id,
-      bodega_id: parseInt(bodegaSeleccionada),
-      trabajador_id: trabajadorSeleccionado.id,
-      productos: productosSeleccionados,
-      firma_base64: firmaBase64,
-      fecha: new Date().toISOString(),
-      latitud: geolocalizacion?.latitud ?? null,
-      longitud: geolocalizacion?.longitud ?? null,
-      precision_metros: geolocalizacion?.precision_metros ?? null,
-      geolocalizacion_capturada_en: geolocalizacion?.geolocalizacion_capturada_en ?? null,
-      canal: 'BODEGA',
-      sincronizado: 0,
+  useEffect(() => {
+    const alVolver = async () => { setEnLinea(true); await sincronizar(); cargar(); };
+    const alCaer = () => setEnLinea(false);
+    window.addEventListener('online', alVolver);
+    window.addEventListener('offline', alCaer);
+    contarPendientes().then(setPorEnviar);
+    sincronizar().finally(cargar);
+    return () => {
+      window.removeEventListener('online', alVolver);
+      window.removeEventListener('offline', alCaer);
     };
+  }, [cargar, sincronizar]);
 
-    const payloadServidor = {
-      trabajador: payloadLocal.trabajador_id,
-      usuario: payloadLocal.usuario_id,
-      bodega: payloadLocal.bodega_id,
-      firma_base64: payloadLocal.firma_base64,
-      observacion: `Entrega a ${trabajadorSeleccionado.nombres} ${trabajadorSeleccionado.apellido_paterno} | RUT ${trabajadorSeleccionado.rut}`,
+  // ---------- Paso 1 ----------
+  const elegir = useCallback((t) => {
+    if (t.activo === false) return;
+    setTrabajador(t);
+    setFicha(null);
+    setCarrito({});
+    setCategoria('Todo');
+    setBusqueda('');
+    setError('');
+    setAviso('');
+    clave.current = crypto.randomUUID();
+    setPaso(1);
+    if (navigator.onLine) api.get(`/trabajadores/${t.id}/ficha/`).then((r) => setFicha(r.data)).catch(() => {});
+  }, []);
+
+  // Viene desde la ficha de una persona: se salta el primer paso.
+  useEffect(() => {
+    const id = parametros.get('trabajador');
+    const t = id && datos.trabajadores.find((x) => String(x.id) === id);
+    if (!t) return;
+    setParametros({}, { replace: true });
+    elegir(t);
+  }, [datos.trabajadores, parametros, setParametros, elegir]);
+
+  const coincidencias = useMemo(() => {
+    const escrito = normalizarRut(rut);
+    if (escrito.length < 4) return [];
+    return datos.trabajadores.filter((t) => normalizarRut(t.rut).startsWith(escrito)).slice(0, 4);
+  }, [rut, datos.trabajadores]);
+
+  const atendidos = useMemo(() => {
+    const ids = [...new Set(datos.hoy.map((e) => e.trabajador))].slice(0, 6);
+    return ids.map((id) => datos.trabajadores.find((t) => t.id === id)).filter(Boolean);
+  }, [datos.hoy, datos.trabajadores]);
+
+  const teclear = (tecla) => setRut((r) => {
+    const limpio = normalizarRut(r);
+    return tecla === 'borrar' ? limpio.slice(0, -1) : (limpio + tecla).slice(0, 9);
+  });
+
+  const prestamosDe = (id) => datos.prestados.filter((d) => d.trabajador_id === id).length;
+
+  // ---------- Paso 2 ----------
+  const libresDe = (id) => datos.unidades.filter((u) => u.inventario === id);
+
+  const productos = useMemo(() => datos.inventario
+    .filter((p) => String(p.bodega) === String(bodega) && p.estado !== false)
+    .filter((p) => (p.es_devolutivo ? datos.unidades.some((u) => u.inventario === p.id) : Number(p.stock_actual) > 0))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')), [datos.inventario, datos.unidades, bodega]);
+
+  const categorias = useMemo(() => {
+    const propias = [...new Set(productos.filter((p) => !p.es_devolutivo).map((p) => p.categoria || 'Otros'))].sort((a, b) => (b === 'EPP') - (a === 'EPP') || a.localeCompare(b, 'es'));
+    return ['Todo', ...propias, ...(productos.some((p) => p.es_devolutivo) ? [PRESTAMOS] : [])];
+  }, [productos]);
+
+  const consulta = sinTildes(busqueda).trim();
+  const visibles = productos.filter((p) => {
+    if (consulta) return sinTildes(p.nombre).includes(consulta) || sinTildes(p.codigo).includes(consulta);
+    if (categoria === 'Todo') return true;
+    return categoria === PRESTAMOS ? p.es_devolutivo : !p.es_devolutivo && (p.categoria || 'Otros') === categoria;
+  });
+
+  const cambiar = (p, delta) => setCarrito((prev) => {
+    const actual = prev[p.id];
+    const cantidad = Math.min((actual?.cantidad || 0) + delta, p.es_devolutivo ? 1 : Number(p.stock_actual));
+    const { [p.id]: _, ...resto } = prev;
+    if (cantidad <= 0) return resto;
+    return { ...prev, [p.id]: { talla: tallaSugerida(p, trabajador), motivo: '', unidad: p.es_devolutivo ? String(libresDe(p.id)[0]?.id) : null, ...actual, cantidad } };
+  });
+  const editar = (id, campo, valor) => setCarrito((prev) => ({ ...prev, [id]: { ...prev[id], [campo]: valor } }));
+
+  const lleva = productos.filter((p) => carrito[p.id]).map((p) => ({ p, ...carrito[p.id], repite: ficha?.recientes?.[p.nombre] }));
+  const faltaMotivo = lleva.find((i) => i.repite && !i.motivo.trim());
+  const plazo = finDeTurno();
+
+  const continuar = () => {
+    if (faltaMotivo) return setError(`Escribe por qué repite ${faltaMotivo.p.nombre}.`);
+    setError('');
+    return setPaso(2);
+  };
+
+  // ---------- Paso 3 ----------
+  const confirmar = async () => {
+    if (enviando.current) return; // un doble toque no registra dos entregas
+    if (firma.current.vacia()) { setError('Falta la firma del trabajador.'); return; }
+    const prestamo = lleva.some((i) => i.unidad);
+    if (prestamo && !navigator.onLine) {
+      setError('Los préstamos necesitan señal, para no asignar el mismo equipo dos veces. Quita el préstamo o espera la conexión.');
+      return;
+    }
+
+    enviando.current = true;
+    setGuardando(true);
+    setError('');
+    const firmadaEn = new Date().toISOString();
+    const imagen = firma.current.imagen();
+    const gps = await capturarGps();
+    const payload = {
+      trabajador: trabajador.id,
+      bodega: Number(bodega),
+      firma_base64: imagen,
+      observacion: '',
       estado: 'COMPLETADA',
       canal: 'BODEGA',
-      latitud: payloadLocal.latitud,
-      longitud: payloadLocal.longitud,
-      precision_metros: payloadLocal.precision_metros,
-      geolocalizacion_capturada_en: payloadLocal.geolocalizacion_capturada_en,
-      detalles: [...detallesProductos, ...detallesUnidades],
+      clave_cliente: clave.current,
+      ...(gps || {}),
+      detalles: lleva.map((i) => ({
+        inventario: i.p.id,
+        cantidad: i.cantidad,
+        talla: i.talla || '',
+        ...(i.unidad ? { unidad_activo: Number(i.unidad) } : {}),
+        ...(i.repite ? { observacion: `Repite a los ${i.repite.hace_dias} días: ${i.motivo.trim()}` } : {}),
+      })),
     };
 
     try {
-      if (!isOffline && navigator.onLine) {
-        const res = await api.post('/entregas-epp/', payloadServidor);
-        setUltimaEntrega(res.data?.data || null);
-
-        if (hayUnidades) {
-          const codigos = Object.values(unidadesSeleccionadas).map((u) => u.codigo).join(', ');
-          setExito(`✅ Entrega registrada. Recuerda: ${codigos} debe(n) devolverse al finalizar el turno.`);
-        } else {
-          setExito('✅ Entrega registrada, historial creado y stock descontado correctamente.');
-        }
-      } else {
-        await db.entregas_pendientes.add(payloadLocal);
-
-        for (const productoId of Object.keys(productosSeleccionados)) {
-          const producto = await db.cache_inventario.get(parseInt(productoId));
-
-          if (producto) {
-            const nuevoStock =
-              Number(producto.stock_actual) - Number(productosSeleccionados[productoId]);
-
-            await db.cache_inventario.update(parseInt(productoId), {
-              stock_actual: nuevoStock,
-            });
-          }
-        }
-
-        setExito('📡 Entrega guardada localmente. Se sincronizará al recuperar conexión.');
-      }
-
-      limpiarFormulario();
-      cargarDatos();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      setTimeout(() => setExito(''), 5000);
+      if (!navigator.onLine) throw new Error('sin señal');
+      const res = await api.post('/entregas-epp/', payload);
+      setResultado({ entrega: res.data.data });
+      setPaso(3);
     } catch (err) {
-      console.error(err);
-
-      if (!navigator.onLine) {
-        setIsOffline(true);
-
-        if (hayUnidades) {
-          setError(
-            '❌ Se perdió la conexión al registrar la entrega. No se pudo confirmar si el/los equipo(s) ' +
-            `(${Object.values(unidadesSeleccionadas).map((u) => u.codigo).join(', ')}) quedaron asignados. ` +
-            'Verifica en Devoluciones antes de reintentar para no duplicar la entrega.'
-          );
-          return;
-        }
-
-        await db.entregas_pendientes.add(payloadLocal);
-        setExito('Red inestable. Entrega resguardada localmente.');
-        limpiarFormulario();
-        return;
-      }
-
-      if (err.response?.data?.detail) {
-        setError(`❌ ${err.response.data.detail}`);
+      if (err.response) {
+        setError(err.response.data?.detail || 'No se pudo registrar la entrega. Intenta de nuevo.');
+      } else if (prestamo) {
+        setError('Se cortó la conexión. Vuelve a confirmar cuando haya señal: no se duplicará.');
       } else {
-        setError('❌ Error al registrar entrega. Revisa stock, usuario o permisos.');
+        await guardarEntregaPendiente({ ...payload, fecha_sin_conexion: firmadaEn });
+        // Descuenta también en la copia local, para no entregar lo que ya no hay.
+        await Promise.all(lleva.map((i) => db.cache_inventario.update(i.p.id, { stock_actual: String(Number(i.p.stock_actual) - i.cantidad) })));
+        setPorEnviar(await contarPendientes());
+        setResultado({ local: true });
+        setPaso(3);
       }
+    } finally {
+      enviando.current = false;
+      setGuardando(false);
     }
   };
 
+  const reiniciar = () => {
+    setPaso(0); setRut(''); setTrabajador(null); setFicha(null); setCarrito({}); setResultado(null); setError(''); setAviso('');
+    cargar();
+  };
+
+  const bodegaActual = datos.bodegas.find((b) => String(b.id) === String(bodega));
+
   return (
-    <div className="entregas-wrapper">
-      <div className="header-status">
-        <h1 className="page-title">Entrega de EPP</h1>
-
-        <div className={`network-badge ${isOffline ? 'badge-offline' : 'badge-online'}`}>
-          {isOffline ? (
-            <>
-              <FaSignal /> Modo Offline
-            </>
-          ) : (
-            <>
-              <FaWifi /> Conectado
-            </>
-          )}
-        </div>
-      </div>
-
-      <div className="responsable-banner">
-        <FaUserShield />
-        <div>
-          <span className="responsable-label">Registrando entrega como</span>
-          <strong className="responsable-nombre">
-            {usuarioActual.username || 'Usuario no identificado'}
-            {usuarioActual.rol ? ` · ${usuarioActual.rol}` : ''}
-          </strong>
-        </div>
-      </div>
-
-      {error && <div className="alert alert-error">{error}</div>}
-      {exito && <div className="alert alert-success">{exito}</div>}
-      {ultimaEntrega && !trabajadorSeleccionado && (
-        <div className="comprobante-listo">
-          <span>Entrega <strong>#{ultimaEntrega.id}</strong> de <strong>{ultimaEntrega.trabajador_nombre}</strong> firmada.</span>
-          <BotonComprobante entrega={ultimaEntrega} texto="Descargar comprobante" />
-        </div>
-      )}
-
-      <div className="step-card">
-        <div className="step-header">
-          <span>1. BODEGA DE ENTREGA</span>
-          <FaMapMarkerAlt />
-        </div>
-
-        <div className="step-body">
-          <select
-            className="custom-select"
-            value={bodegaSeleccionada}
-            onChange={(e) => {
-              setBodegaSeleccionada(e.target.value);
-              setProductosSeleccionados({});
-              setUnidadesSeleccionadas({});
-              setBusquedaProducto('');
-            }}
-          >
-            <option value="">-- Seleccione bodega --</option>
-            {bodegas.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.nombre}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="step-card">
-        <div className="step-header">
-          <span>2. IDENTIFICACIÓN TRABAJADOR</span>
-          <FaUser />
-        </div>
-
-        <div className="step-body">
-          <div className="search-input-wrapper">
-            <span className="search-icon-box">
-              <FaSearch />
-            </span>
-
-            <input
-              type="text"
-              placeholder="RUT del trabajador, ej: 12345678-9"
-              autoComplete="off"
-              value={rutBusqueda}
-              onChange={(e) => {
-                // Otro RUT es otra persona: se descarta la anterior y su firma.
-                setRutBusqueda(e.target.value);
-                setTrabajadorSeleccionado(null);
-              }}
-              onKeyDown={(e) => e.key === 'Enter' && handleBuscarRut()}
-            />
-
-            <button className="btn-buscar-rut" onClick={handleBuscarRut}>
-              BUSCAR
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {trabajadorSeleccionado && (
-        <>
-          <div className="step-card">
-            <div className="step-header">DATOS DEL TRABAJADOR</div>
-
-            <div className="step-body">
-              <div className="worker-data-grid">
-                <span className="data-label">Nombre:</span>
-                <span className="data-value">
-                  {trabajadorSeleccionado.nombres} {trabajadorSeleccionado.apellido_paterno}
-                </span>
-
-                <span className="data-label">RUT:</span>
-                <span className="data-value">{trabajadorSeleccionado.rut}</span>
-
-                <span className="data-label">Cargo:</span>
-                <span className="data-value">{trabajadorSeleccionado.cargo}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="step-card">
-            <div className="step-header">3. SELECCIÓN DE PRODUCTOS / EPP</div>
-
-            <div className="step-body">
-              {!bodegaSeleccionada ? (
-                <div className="text-center-padded">Seleccione una bodega primero.</div>
-              ) : (
-                <>
-                  <div className="search-input-wrapper product-search">
-                    <span className="search-icon-box">
-                      <FaSearch />
-                    </span>
-
-                    <input
-                      type="text"
-                      placeholder="Buscar producto por nombre o código..."
-                      value={busquedaProducto}
-                      onChange={(e) => setBusquedaProducto(e.target.value)}
-                    />
-                  </div>
-
-                  {productosDisponibles.length === 0 ? (
-                    <div className="text-center-padded">
-                      No hay productos con stock disponible que coincidan con la búsqueda.
-                    </div>
-                  ) : (
-                    <div className="epp-list">
-                      {productosDisponibles.map((producto) => {
-                        const isSelected = !!productosSeleccionados[producto.id];
-                        const vencimiento = fechaVencimiento(producto.vida_util_dias);
-
-                        return (
-                          <div
-                            key={producto.id}
-                            className={`epp-item ${isSelected ? 'selected' : ''}`}
-                          >
-                            <div
-                              className="epp-item-left"
-                              onClick={() => toggleProducto(producto.id)}
-                            >
-                              <input
-                                type="checkbox"
-                                className="epp-checkbox"
-                                checked={isSelected}
-                                readOnly
-                              />
-
-                              <div>
-                                <span>
-                                  {producto.nombre}
-                                  <small className="epp-stock-info">
-                                    {' '}
-                                    [{producto.codigo}] Stock: {entero(producto.stock_actual)}
-                                  </small>
-                                </span>
-
-                                <div className="epp-tags">
-                                  {producto.es_devolutivo && (
-                                    <span className="tag-devolutivo">
-                                      <FaSyncAlt /> Devolutivo
-                                    </span>
-                                  )}
-
-                                  {vencimiento && (
-                                    <span className="tag-vencimiento">
-                                      <FaHourglassHalf /> Vence: {vencimiento}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-
-                            {isSelected && (
-                              <input
-                                type="number"
-                                className="epp-qty-input"
-                                value={productosSeleccionados[producto.id]}
-                                onChange={(e) => updateCantidad(producto.id, e.target.value)}
-                                min="1"
-                                max={producto.stock_actual}
-                                {...PROPS_ENTERO}
-                              />
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <div className="devolutivos-apartado">
-                    <div className="apartado-header">
-                      <FaBroadcastTower /> Radios y Equipos Devolutivos
-                    </div>
-
-                    {unidadesEnBodega.length === 0 ? (
-                      <div className="text-center-padded">
-                        No hay equipos devolutivos disponibles en esta bodega. Agrégalos desde{' '}
-                        <strong>Inventario</strong> (marca el producto como devolutivo y crea sus unidades).
-                      </div>
-                    ) : (
-                      <div className="epp-list">
-                        {unidadesEnBodega.map((unidad) => {
-                          const isSelected = !!unidadesSeleccionadas[unidad.id];
-
-                          return (
-                            <div
-                              key={unidad.id}
-                              className={`epp-item unidad-radio ${isSelected ? 'selected' : ''}`}
-                              onClick={() => toggleUnidad(unidad)}
-                            >
-                              <div className="epp-item-left">
-                                <input
-                                  type="checkbox"
-                                  className="epp-checkbox"
-                                  checked={isSelected}
-                                  readOnly
-                                />
-
-                                <div>
-                                  <span className="unidad-radio-codigo">{unidad.codigo}</span>
-                                  <div className="epp-tags">
-                                    <span className="tag-devolutivo">
-                                      <FaSyncAlt /> {unidad.producto_nombre}
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {Object.keys(unidadesSeleccionadas).length > 0 && (
-                    <div className="aviso-devolutivo">
-                      <FaSyncAlt />
-                      <span>
-                        {Object.values(unidadesSeleccionadas).map((u) => u.codigo).join(', ')} debe(n)
-                        devolverse al finalizar el turno. Podrás registrarlo en{' '}
-                        <button
-                          type="button"
-                          className="link-devoluciones"
-                          onClick={() => navigate('/devoluciones')}
-                        >
-                          Devoluciones <FaExternalLinkAlt />
-                        </button>
-                      </span>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-
-          <div className="step-card">
-            <div className="step-header">
-              <span>4. FIRMA DIGITAL DEL TRABAJADOR</span>
-              <FaPenFancy />
-            </div>
-
-            <div className="step-body step-body-padded">
-              <div className="signature-container">
-                <div className="signature-instructions">
-                  Firme dentro del cuadro con dedo o mouse para confirmar la recepción.
-                </div>
-
-                <div className="signature-pad-wrapper">
-                  <SignatureCanvas
-                    key={versionFirma}
-                    ref={sigCanvas}
-                    clearOnResize={false}
-                    penColor="#0f2647"
-                    canvasProps={{ className: 'sigCanvas' }}
-                  />
-                </div>
-
-                <button className="btn-clear-sig" onClick={limpiarFirma}>
-                  Borrar firma
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="gps-status-line">
-            <FaMapMarkerAlt />
-            {estadoGps === 'capturando' && <span>Obteniendo ubicación GPS...</span>}
-            {estadoGps === 'ok' && <span>Ubicación GPS capturada para auditoría.</span>}
-            {estadoGps === 'error' && <span title={errorGps}>Sin GPS disponible: la entrega se registrará igual.</span>}
-            {estadoGps === 'inactivo' && <span>La ubicación se captura al confirmar la entrega.</span>}
-          </div>
-
-          {/* También aquí: el aviso de arriba queda fuera de la vista al confirmar. */}
-          {error && <div className="alert alert-error" role="alert">{error}</div>}
-
-          <button className="btn-confirmar-main" onClick={confirmarEntrega} disabled={enviando}>
-            {enviando ? 'REGISTRANDO…' : 'CONFIRMAR ENTREGA'}
+    <div className="en">
+      <header className="en-barra">
+        {paso === 1 || paso === 2 ? (
+          <button type="button" className="en-volver" onClick={() => { setError(''); setPaso(paso - 1); }}>
+            <LuChevronLeft /> {paso === 1 ? 'Cambiar trabajador' : 'Volver a elementos'}
           </button>
-        </>
+        ) : (
+          <button type="button" className="en-volver" onClick={() => navigate('/inicio')} aria-label="Volver al inicio">
+            <MarcaNexoFaena /> <strong>Entregar</strong>
+          </button>
+        )}
+
+        <ol className="en-pasos">
+          {PASOS.map((texto, i) => (
+            <li key={texto} className={i < paso ? 'hecho' : i === paso ? 'actual' : ''} aria-current={i === paso ? 'step' : undefined}>
+              <span>{i < paso ? <LuCheck /> : i + 1}</span> <em>{texto}</em>
+            </li>
+          ))}
+        </ol>
+
+        <div className={`en-estado ${enLinea ? '' : 'sin-senal'}`}>
+          <i /> {enLinea ? 'En línea' : 'Sin señal · se guarda en este equipo'}
+          {porEnviar > 0 && <b>{porEnviar} por enviar</b>}
+        </div>
+      </header>
+
+      {error && <div className="np-aviso np-rojo" role="alert"><LuTriangleAlert /> {error}</div>}
+      {aviso && <div className="np-aviso np-verde">{aviso}</div>}
+
+      {paso === 0 && (
+        <main className="en-quien">
+          <section className="np-tarjeta">
+            <h1>¿Quién retira?</h1>
+            <label htmlFor="rut">Escriba el RUT del trabajador</label>
+            <input
+              id="rut" className="en-rut" value={formatearRut(rut)} inputMode="none" autoComplete="off" autoFocus placeholder="12.345.678-9"
+              onChange={(e) => setRut(normalizarRut(e.target.value).slice(0, 9))}
+              onKeyDown={(e) => {
+                const exacto = coincidencias.find((t) => normalizarRut(t.rut) === normalizarRut(rut));
+                if (e.key === 'Enter' && exacto) elegir(exacto);
+              }}
+            />
+            <div className="en-teclado">
+              {TECLAS.map((t) => (
+                <button key={t} type="button" onClick={() => teclear(t)} aria-label={t === 'borrar' ? 'Borrar' : t}>{t === 'borrar' ? <LuDelete /> : t}</button>
+              ))}
+            </div>
+          </section>
+
+          <section>
+            <label className="en-bodega">
+              Bodega
+              <select value={bodega} onChange={(e) => { setBodega(e.target.value); recordarBodega(e.target.value); }}>
+                {datos.bodegas.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}
+              </select>
+            </label>
+
+            <div className="np-fila"><h2>Coincidencias</h2><small>Toque el nombre para continuar</small></div>
+            {coincidencias.map((t) => {
+              const prestados = prestamosDe(t.id);
+              return (
+                <button key={t.id} type="button" className="en-persona destacada" onClick={() => elegir(t)} disabled={t.activo === false}>
+                  <span className="np-avatar">{inicialesDe(nombreDe(t))}</span>
+                  <span className="en-persona-datos"><strong>{nombreDe(t)}</strong><small>{formatearRut(t.rut)} · {t.cargo}</small></span>
+                  <span className="en-persona-estado">
+                    <span className={`np-pill ${t.activo === false ? 'np-rojo' : 'np-verde'}`}>{t.activo === false ? 'Inactivo' : 'Habilitado'}</span>
+                    {prestados > 0 && <small>Tiene {prestados} {prestados === 1 ? 'préstamo' : 'préstamos'}</small>}
+                  </span>
+                  <LuChevronRight />
+                </button>
+              );
+            })}
+            {coincidencias.length === 0 && (
+              <p className="np-vacio">{normalizarRut(rut).length < 4 ? 'Aparecen al escribir los primeros 4 números.' : 'Ningún trabajador tiene ese RUT. Revise los números o regístrelo en Personas.'}</p>
+            )}
+
+            {atendidos.length > 0 && (
+              <>
+                <h3>Atendidos hoy</h3>
+                <div className="en-atendidos">
+                  {atendidos.map((t) => (
+                    <button key={t.id} type="button" className="en-persona" onClick={() => elegir(t)}>
+                      <span className="np-avatar">{inicialesDe(nombreDe(t))}</span>
+                      <span className="en-persona-datos"><strong>{nombreDe(t)}</strong><small>{t.cargo}</small></span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+        </main>
       )}
 
-      <h3 className="history-title">Historial Reciente {isOffline && '(Local)'}</h3>
+      {paso === 1 && (
+        <main className="en-que">
+          <section>
+            <div className="en-filtros">
+              <div className="np-pestanas">
+                {categorias.map((c) => (
+                  <button key={c} type="button" className={!consulta && c === categoria ? 'activa' : ''} onClick={() => { setCategoria(c); setBusqueda(''); }}>{c}</button>
+                ))}
+              </div>
+              <label className="np-buscar"><LuSearch /><input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar elemento" aria-label="Buscar elemento" /></label>
+            </div>
 
-      <div className="history-table-wrapper">
-        <table className="history-table">
-          <thead>
-            <tr>
-              <th>Nº</th>
-              <th>Trabajador</th>
-              <th>Bodega</th>
-              <th>Fecha</th>
-              <th>Estado</th>
-              <th>Ítems</th>
-              <th>Valor</th>
-              <th>Firma</th>
-              <th>Comprobante</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {entregas.length === 0 ? (
-              <tr>
-                <td colSpan="9" className="text-center-padded">
-                  No hay entregas registradas.
-                </td>
-              </tr>
-            ) : (
-              entregas.slice(0, 10).map((entrega) => {
-                const detalles = entrega.detalles || [];
-                const tieneDevolutivo = detalles.some((d) => d.es_devolutivo && !d.devuelto);
-                const tieneVencimientoProximo = detalles.some(
-                  (d) => d.dias_para_vencer !== null && d.dias_para_vencer !== undefined && d.dias_para_vencer <= 30
-                );
-
+            <div className="en-productos">
+              {visibles.map((p) => {
+                const item = carrito[p.id];
+                const quedan = p.es_devolutivo ? libresDe(p.id).length : entero(p.stock_actual);
+                const bajo = !p.es_devolutivo && Number(p.stock_minimo) > 0 && Number(p.stock_actual) <= Number(p.stock_minimo);
                 return (
-                  <tr key={entrega.id}>
-                    <td>
-                      <strong>#{entrega.id}</strong>
-                    </td>
-
-                    <td className="fw-bold">
-                      {entrega.trabajador_nombre || entrega.trabajador_rut || 'N/A'}
-                    </td>
-
-                    <td>{entrega.bodega_nombre || 'N/A'}</td>
-
-                    <td>{new Date(entrega.fecha_entrega || entrega.fecha).toLocaleString()}</td>
-
-                    <td>{entrega.estado || 'Registrada'}</td>
-
-                    <td>
-                      <div className="epp-tags">
-                        {tieneDevolutivo && (
-                          <span className="tag-devolutivo" title="Contiene ítems devolutivos pendientes">
-                            <FaSyncAlt />
-                          </span>
-                        )}
-                        {tieneVencimientoProximo && (
-                          <span className="tag-vencimiento" title="Contiene EPP próximo a vencer">
-                            <FaHourglassHalf />
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    <td className="fw-bold">
-                      {formatearCLP(
-                        entrega.valor_total ?? detalles.reduce((t, d) => t + (Number(d.subtotal) || 0), 0)
-                      )}
-                    </td>
-
-                    <td>
-                      {entrega.firma_base64 ? (
-                        <img
-                          src={entrega.firma_base64}
-                          alt={`Firma de ${entrega.trabajador_nombre || 'trabajador'}`}
-                          className="history-signature-img"
-                        />
-                      ) : (
-                        <span className="text-muted">Sin firma</span>
-                      )}
-                    </td>
-
-                    <td><BotonComprobante entrega={entrega} /></td>
-                  </tr>
+                  <article key={p.id} className={`en-producto ${item ? 'elegido' : ''}`}>
+                    <div className="en-producto-cabeza" onClick={() => !item && cambiar(p, 1)}>
+                      <span className={`en-icono ${p.es_devolutivo ? 'prestamo' : ''}`}>{p.es_devolutivo ? <LuWrench /> : (p.categoria || '') === 'EPP' ? <LuShield /> : <LuBox />}</span>
+                      <span><strong>{p.nombre}</strong><small>{[p.marca, p.modelo].filter(Boolean).join(' ') || p.codigo}</small></span>
+                    </div>
+                    <div className="en-producto-pie">
+                      <span className={`np-pill ${bajo ? 'np-rojo' : ''}`}>{p.es_devolutivo ? 'Quedan' : 'Stock'} {quedan}</span>
+                      {item && <button type="button" className="np-mas" onClick={() => cambiar(p, -1)} aria-label={`Quitar ${p.nombre}`}><LuMinus /></button>}
+                      {item && <b>{item.cantidad}</b>}
+                      <button type="button" className="np-mas azul" onClick={() => cambiar(p, 1)} disabled={item && item.cantidad >= (p.es_devolutivo ? 1 : Number(p.stock_actual))} aria-label={`Agregar ${p.nombre}`}><LuPlus /></button>
+                    </div>
+                  </article>
                 );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+              })}
+              {visibles.length === 0 && <p className="np-vacio">No hay elementos con stock que coincidan.</p>}
+            </div>
+          </section>
+
+          <aside className="en-lleva">
+            <div className="en-para"><span className="np-avatar">{inicialesDe(nombreDe(trabajador))}</span><span><strong>{nombreDe(trabajador)}</strong><small>{trabajador.cargo}</small></span></div>
+            <h2>Se lleva ({lleva.reduce((t, i) => t + i.cantidad, 0)})</h2>
+            <div className="en-lista">
+              {lleva.length === 0 && <p className="np-vacio">Toque los elementos que retira.</p>}
+              {lleva.map((i) => (
+                <div key={i.p.id} className="en-item">
+                  <div className="np-fila"><strong>{i.p.nombre}</strong><span><b>×{i.cantidad}</b><button type="button" className="np-quitar" onClick={() => cambiar(i.p, -i.cantidad)} aria-label={`Sacar ${i.p.nombre}`}><LuX /></button></span></div>
+                  {i.unidad ? (
+                    <>
+                      <small className="np-texto-ambar">Préstamo · devolver {cuando(plazo)}</small>
+                      <label className="en-mini">Código <select value={i.unidad} onChange={(e) => editar(i.p.id, 'unidad', e.target.value)}>{libresDe(i.p.id).map((u) => <option key={u.id} value={u.id}>{u.codigo}</option>)}</select></label>
+                    </>
+                  ) : <small>Entrega definitiva</small>}
+                  {i.talla !== null && !i.unidad && <label className="en-mini">Talla <input value={i.talla} maxLength={10} onChange={(e) => editar(i.p.id, 'talla', e.target.value)} placeholder="—" /></label>}
+                  {i.repite && (
+                    <div className="np-aviso np-ambar">
+                      <LuTriangleAlert />
+                      <label>Retiró esto {i.repite.hace_dias === 0 ? 'hoy' : `hace ${i.repite.hace_dias} día(s)`} y dura {i.repite.dura_dias}. ¿Por qué repite?
+                        <input value={i.motivo} maxLength={200} onChange={(e) => editar(i.p.id, 'motivo', e.target.value)} placeholder="Ej: se rompió" />
+                      </label>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <button type="button" className="np-boton azul grande" disabled={lleva.length === 0} onClick={continuar}>Continuar a la firma <LuArrowRight /></button>
+          </aside>
+        </main>
+      )}
+
+      {paso === 2 && (
+        <main className="en-firma">
+          <section className="np-tarjeta">
+            <div className="en-para"><span className="np-avatar">{inicialesDe(nombreDe(trabajador))}</span><span><strong>{nombreDe(trabajador)}</strong><small>RUT {formatearRut(trabajador.rut)} · {trabajador.cargo}</small></span></div>
+            <h3>Recibe</h3>
+            <ul className="en-recibe">
+              {lleva.map((i) => (
+                <li key={i.p.id}>
+                  <span>{i.p.nombre}{i.talla ? ` · T${i.talla}` : ''}{i.unidad ? ` · ${datos.unidades.find((u) => String(u.id) === i.unidad)?.codigo || ''}` : ''}{i.unidad && <small className="np-texto-ambar">Préstamo · devolver {cuando(plazo)}</small>}</span>
+                  <b>×{i.cantidad}</b>
+                </li>
+              ))}
+            </ul>
+            <p>Declaro recibir estos elementos en buen estado, me comprometo a usarlos correctamente y a devolver las herramientas prestadas en la fecha indicada.</p>
+            <dl><div><dt>Fecha</dt><dd>{diaHora(new Date())}</dd></div><div><dt>Entrega</dt><dd>{localStorage.getItem('username')}</dd></div><div><dt>Bodega</dt><dd>{bodegaActual?.nombre}</dd></div></dl>
+          </section>
+          <section className="en-firmar">
+            <div className="np-fila"><h1>Firme con el dedo</h1><small>{trabajador.nombres.split(' ')[0]} firma, no el bodeguero</small></div>
+            <Firma ref={firma} alFirmar={() => setError('')} />
+            <div className="en-botones">
+              <button type="button" className="np-boton grande" onClick={() => firma.current.borrar()}>Borrar firma</button>
+              <button type="button" className="np-boton verde grande" onClick={confirmar} disabled={guardando}><LuCheck /> {guardando ? 'Guardando…' : 'Confirmar entrega'}</button>
+            </div>
+          </section>
+        </main>
+      )}
+
+      {paso === 3 && (
+        <main className="en-listo">
+          <span className="en-listo-icono"><LuCheck /></span>
+          <h1>{resultado.local ? 'Entrega guardada en este equipo' : 'Entrega registrada'}</h1>
+          <p>{resultado.local
+            ? 'Se enviará sola al volver la señal, con la hora en que se firmó. El comprobante estará disponible entonces.'
+            : `${nombreDe(trabajador)} firmó ${lleva.length} ${lleva.length === 1 ? 'elemento' : 'elementos'}. El stock ya se descontó.`}</p>
+          <div className="en-botones">
+            {resultado.entrega && <BotonComprobante entrega={resultado.entrega} texto="Descargar comprobante" />}
+            <button type="button" className="np-boton azul grande" onClick={reiniciar}><LuPlus /> Nueva entrega</button>
+          </div>
+        </main>
+      )}
     </div>
   );
 };

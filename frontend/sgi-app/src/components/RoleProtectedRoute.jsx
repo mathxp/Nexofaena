@@ -9,7 +9,7 @@ const RoleProtectedRoute = ({ allowedRoles, children }) => {
   }
 
   if (!allowedRoles.includes(role)) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/inicio" replace />;
   }
 
   return children;

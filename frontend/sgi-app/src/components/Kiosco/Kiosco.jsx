@@ -172,7 +172,7 @@ const Kiosco = () => {
     const estado = estadosDevolucion[detalle.id] || 'OPERATIVA';
 
     try {
-      await api.post(`/detalles-entrega-epp/${detalle.id}/devolver/`, { estado_devolucion: estado });
+      await api.post(`/detalles-entrega-epp/${detalle.id}/devolver/`, { estado_devolucion: estado, observacion: estado === 'DAÑADA' ? 'Reportada dañada en el kiosco' : '' });
 
       const etiqueta = detalle.unidad_activo_codigo || detalle.producto_nombre;
       setMensaje(`✅ ${etiqueta} devuelto correctamente${estado === 'DAÑADA' ? ' (marcado DAÑADA)' : ''}.`);

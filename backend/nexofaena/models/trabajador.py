@@ -17,6 +17,11 @@ class Trabajador(models.Model):
         help_text="Turno habitual del trabajador (día/noche). Distinto del turno calculado por hora en cada entrega.",
     )
 
+    # Se proponen solas al entregar guantes, calzado o ropa.
+    talla_guantes = models.CharField(max_length=10, blank=True, default="", verbose_name="Talla de guantes")
+    talla_calzado = models.CharField(max_length=10, blank=True, default="", verbose_name="Talla de calzado")
+    talla_ropa = models.CharField(max_length=10, blank=True, default="", verbose_name="Talla de ropa")
+
     telefono = models.CharField(max_length=20, blank=True, null=True, verbose_name="Teléfono")
     correo = models.EmailField(blank=True, null=True, verbose_name="Correo Electrónico")
     
