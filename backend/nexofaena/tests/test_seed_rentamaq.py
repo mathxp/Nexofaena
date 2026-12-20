@@ -41,6 +41,12 @@ class SeedRentamaqTests(TestCase):
         self.assertEqual(UnidadActivo.objects.count(), CANTIDAD_RADIOS)
         self.assertEqual(Trabajador.objects.count(), 40)
 
+    def test_todo_lo_sembrado_lleva_firma_y_queda_marcado_como_demo(self, _now):
+        entregas = EntregaEPP.objects.all()
+        self.assertTrue(all(e.firma_base64.startswith("data:image/png;base64,iVBOR") for e in entregas))
+        self.assertEqual(set(entregas.values_list("observacion", flat=True)), {"Datos de demostración"})
+        self.assertLess(max(len(e.firma_base64) for e in entregas), 4000)
+
     def test_volumen_acotado(self, _now):
         # Suficiente para los modelos, sin inflar la base.
         self.assertTrue(800 < EntregaEPP.objects.count() < 2500, EntregaEPP.objects.count())

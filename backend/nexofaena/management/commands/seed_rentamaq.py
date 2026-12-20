@@ -38,7 +38,9 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from itertools import count
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.test.utils import override_settings
@@ -51,12 +53,14 @@ from nexofaena.models.bodega import Bodega
 from nexofaena.models.entrega import DetalleEntregaEPP, EntregaEPP
 from nexofaena.models.inventario import Inventario
 from nexofaena.models.movimiento_inventario import MovimientoInventario
+from nexofaena.models.recepcion import RecepcionMercaderia
 from nexofaena.models.rol import Rol
 from nexofaena.models.trabajador import Trabajador
 from nexofaena.models.unidad_activo import UnidadActivo
 from nexofaena.models.usuario import Usuario
 from nexofaena.services.auditoria_service import AuditoriaInventarioService
 from nexofaena.services.dashboard_service import DashboardService
+from nexofaena.services.firma_demo import OBSERVACION_DEMO, firma_ficticia
 
 fake = Faker("es_CL")
 
@@ -67,6 +71,9 @@ TRABAJADORES_POR_DEFECTO = 40
 # 4 meses: cubre las 12 semanas que miran los modelos de consumo y los 90
 # días de la clasificación ABC, sin acumular un año de datos que nadie mira.
 DIAS_HISTORIAL = 120
+
+# EPP que dura mucho: si alguien lo repite antes, Entregar pide el motivo.
+VIDA_UTIL_DIAS = {"Casco de seguridad": 730, "Zapato de seguridad": 365}
 
 # Entregas por día en Central (40 trabajadores, no todos retiran a diario).
 ENTREGAS_DIA_HABIL = (10, 18)
@@ -229,6 +236,10 @@ class Command(BaseCommand):
             help="Confirma que ya respaldaste la base (pg_dump) antes de --reset. Obligatorio junto a --reset.",
         )
         parser.add_argument(
+            "--con-productos-reales", action="store_true",
+            help="Al terminar agrega los productos de agregar_productos_central (linterna, guincha, hoja Teck 5).",
+        )
+        parser.add_argument(
             "--trabajadores", type=int, default=TRABAJADORES_POR_DEFECTO,
             help=f"Cantidad de trabajadores ({MIN_TRABAJADORES}-{MAX_TRABAJADORES}). Default: {TRABAJADORES_POR_DEFECTO}.",
         )
@@ -274,6 +285,9 @@ class Command(BaseCommand):
             self._crear_historial(usuarios, bodegas, trabajadores, productos)
             self._crear_auditorias(usuarios, bodegas, productos)
 
+        if options["con_productos_reales"]:
+            call_command("agregar_productos_central", aplicar=True, stdout=self.stdout)
+
         DashboardService.invalidar_cache()
 
         self.stdout.write(self.style.SUCCESS("Seed RentaMaq completado correctamente."))
@@ -293,6 +307,7 @@ class Command(BaseCommand):
         self.stdout.write(self.style.WARNING("Borrando datos operativos existentes..."))
 
         Alerta.objects.all().delete()
+        RecepcionMercaderia.objects.all().delete()
         DetalleAuditoriaInventario.objects.all().delete()
         AuditoriaInventario.objects.all().delete()
         MovimientoInventario.objects.all().delete()
@@ -408,6 +423,13 @@ class Command(BaseCommand):
                 fecha_ingreso=hoy - timedelta(days=random.randint(15, 365 * 4)),
             ))
 
+        for t in trabajadores:
+            # Generador propio por persona: no altera la simulación de consumo.
+            azar = random.Random(f"tallas-{t.rut}")
+            t.talla_guantes = azar.choice(["8", "9", "9", "10"])
+            t.talla_calzado = str(azar.randint(38, 44))
+            t.talla_ropa = azar.choice(["S", "M", "L", "L", "XL"])
+
         return Trabajador.objects.bulk_create(trabajadores)
 
     # =================================================================
@@ -472,6 +494,7 @@ class Command(BaseCommand):
                     estado=True,
                     es_devolutivo=es_devolutivo,
                     es_activo_critico=es_critico,
+                    vida_util_dias=VIDA_UTIL_DIAS.get(nombre),
                     tiempo_reposicion_dias=14 if clave_bodega == "reserva" else 7,
                 )
                 objetos.append(inventario)
@@ -613,10 +636,11 @@ class Command(BaseCommand):
                 return
 
             usuario = random.choice(bodegueros)
-            canal = "KIOSCO" if random.random() < 0.6 else "BODEGA"
+            canal = "KIOSCO" if random.random() < 0.6 and settings.PLAN_FACIAL else "BODEGA"
             entrega = EntregaEPP(
                 trabajador=trabajador, usuario=usuario, bodega=bodegas["central"],
-                observacion="", firma_base64="", estado="COMPLETADA", canal=canal,
+                observacion=OBSERVACION_DEMO, firma_base64=firma_ficticia(trabajador.rut, len(entregas)),
+                estado="COMPLETADA", canal=canal,
                 turno=EntregaEPP.calcular_turno(momento),
             )
             entrega._fecha = momento

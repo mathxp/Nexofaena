@@ -13,7 +13,8 @@ export async function descargarHojaTrabajador(trabajador, entregas) {
   const firmas = await Promise.all(orden.map((e) => (e.firma_base64 ? recortarFirma(e.firma_base64) : null)));
   const nombre = [trabajador.nombres, trabajador.apellido_paterno, trabajador.apellido_materno].filter(Boolean).join(' ');
 
-  let y = encabezado(doc, 'Entrega de elementos de protección personal', 'Historial completo del trabajador, con la firma de cada entrega', [
+  const demo = orden.some((e) => e.observacion === 'Datos de demostración');
+  let y = encabezado(doc, 'Entrega de elementos de protección personal', `Historial completo del trabajador, con la firma de cada entrega${demo ? ' · Datos de demostración' : ''}`, [
     `${orden.length} entregas`, orden.length ? `${dia(orden[0].fecha_entrega)} a ${dia(orden[orden.length - 1].fecha_entrega)}` : 'Sin entregas',
   ]);
   y = datosEnColumnas(doc, y, [['Nombre trabajador', nombre], ['RUT', rutVisible(trabajador.rut)], ['Cargo', trabajador.cargo]]);

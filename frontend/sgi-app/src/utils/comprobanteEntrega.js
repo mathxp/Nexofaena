@@ -77,6 +77,7 @@ export async function descargarComprobante(entrega) {
 
   doc.setFontSize(7.5);
   const evidencia = [
+    entrega.observacion === 'Datos de demostración' ? 'DATOS DE DEMOSTRACIÓN: trabajador, entrega y firma ficticios' : null,
     entrega.latitud ? `Ubicación al firmar (GPS): ${Number(entrega.latitud).toFixed(5)}, ${Number(entrega.longitud).toFixed(5)}` : null,
     entrega.sincronizada_en ? `Registrado sin conexión · sincronizado ${cuando(entrega.sincronizada_en)} (${diaHora(entrega.sincronizada_en)})` : null,
     `Huella del documento (SHA-256): ${entrega.huella}`,
