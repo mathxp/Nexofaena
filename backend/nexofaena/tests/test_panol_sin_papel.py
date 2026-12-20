@@ -137,8 +137,3 @@ class PanolTests(TestCase):
         antes = EntregaEPP.objects.get().huella
         self.client.post(f"/api/detalles-entrega-epp/{prestamo.id}/devolver/", {}, format="json")
         self.assertEqual(EntregaEPP.objects.get().huella, antes)
-
-    def test_el_dinero_solo_lo_ve_la_jefatura(self):
-        self.assertNotIn("gasto_mes_clp", self.client.get("/api/inicio/").data)
-        self.client.force_authenticate(crear_usuario(username="sup", rol_nombre="Supervisor"))
-        self.assertIn("gasto_mes_clp", self.client.get("/api/inicio/").data)

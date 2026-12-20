@@ -1,0 +1,35 @@
+.as-boton { position: fixed; right: 24px; bottom: 24px; z-index: 900; display: grid; place-items: center; width: 62px; height: 62px; border: none; border-radius: 50%; background: var(--brand); color: #fff; font-size: 1.9rem; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); cursor: pointer; }
+.as-boton:hover { background: #2f7fe8; }
+.as { position: fixed; right: 24px; bottom: 98px; z-index: 901; display: flex; flex-direction: column; width: 390px; height: min(600px, calc(100vh - 130px)); border: 1px solid var(--border-strong); border-radius: 18px; background: var(--bg-soft); color: var(--text); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55); overflow: hidden; }
+.as header { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--card-alt); }
+.as header > svg { font-size: 1.7rem; color: #8cc6ff; }
+.as header span { flex: 1; display: grid; gap: 2px; }
+.as small { color: var(--text-soft); font-size: 0.82rem; line-height: 1.4; }
+.as header small { color: #b9c7da; }
+.as header button { display: grid; place-items: center; width: 40px; height: 40px; border: none; border-radius: 10px; background: none; color: #fff; font-size: 1.2rem; cursor: pointer; }
+.as-mensajes { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.as-mensaje { align-self: flex-start; max-width: 92%; padding: 12px 14px; border-radius: 4px 14px 14px 14px; background: var(--card); border: 1px solid var(--border); overflow-wrap: anywhere; }
+.as-mensaje.mio { align-self: flex-end; border-radius: 14px 4px 14px 14px; background: var(--brand); border-color: var(--brand); color: #fff; }
+.as-mensaje p { margin: 0; line-height: 1.45; font-size: 0.94rem; }
+.as-mensaje ul { margin: 10px 0 0; padding: 0; list-style: none; }
+.as-mensaje li { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 0.9rem; }
+.as-ir { margin-top: 10px; min-height: 40px; padding: 0 14px; border: 1px solid #28538c; border-radius: 10px; background: var(--card-alt); color: #fff; font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+.as-sugerencias { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.as-sugerencias button { min-height: 38px; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: none; color: var(--brand-light); font: inherit; font-size: 0.86rem; text-align: left; cursor: pointer; }
+.as-sugerencias button:hover { background: var(--card-alt); }
+.as-pensando { display: flex; gap: 5px; }
+.as-pensando i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-soft); animation: as-punto 1s infinite alternate; }
+.as-pensando i:nth-child(2) { animation-delay: 0.25s; }
+.as-pensando i:nth-child(3) { animation-delay: 0.5s; }
+@keyframes as-punto { to { opacity: 0.2; } }
+.as form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--border); }
+.as form input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--input); color: var(--text); font: inherit; outline: none; }
+.as form input:focus { border-color: var(--brand-light); }
+.as form button { display: grid; place-items: center; width: 48px; border: none; border-radius: 12px; background: var(--brand); color: #fff; font-size: 1.2rem; cursor: pointer; }
+.as form button:disabled { opacity: 0.45; }
+@media (max-width: 760px) {
+  .as-boton { right: 16px; bottom: 16px; width: 56px; height: 56px; }
+  .as-boton.abierto { display: none; }
+  .as { inset: 0; width: auto; height: auto; border: none; border-radius: 0; z-index: 1100; }
+}
+@media (prefers-reduced-motion: reduce) { .as-pensando i { animation: none; } }

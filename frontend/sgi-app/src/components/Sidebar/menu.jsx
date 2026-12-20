@@ -28,7 +28,6 @@ export const MENU = [
   {
     icon: <LuChartColumn />, label: 'Reportes', secciones: [
       { path: '/reportes', label: 'Entregas y consumo', roles: JEFATURA },
-      { path: '/dashboard', label: 'Análisis', roles: JEFATURA },
       { path: '/alertas', label: 'Alertas', roles: PANOL },
     ],
   },

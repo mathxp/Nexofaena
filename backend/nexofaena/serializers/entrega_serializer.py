@@ -110,6 +110,7 @@ class EntregaEPPSerializer(serializers.ModelSerializer):
             "firma_base64",
             "estado",
             "canal",
+            "turno",
             "latitud",
             "longitud",
             "precision_metros",

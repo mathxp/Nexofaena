@@ -2,6 +2,7 @@ import logging
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.db.models import BooleanField, Case, Q, When
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
@@ -9,6 +10,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.serializers import BooleanField as BooleanSerializerField
 
 from nexofaena.models.entrega import EntregaEPP, DetalleEntregaEPP
 from nexofaena.permissions import IsBodeguero
@@ -46,11 +48,36 @@ class EntregaEPPViewSet(LimiteListaMixin, viewsets.ModelViewSet):
         if fecha:
             queryset = queryset.filter(fecha_entrega__date=fecha)
 
+        # ?desde= y ?hasta= (días locales, ambos incluidos)
+        desde, hasta = (parse_date(self.request.GET.get(k, "") or "") for k in ("desde", "hasta"))
+        if desde:
+            queryset = queryset.filter(fecha_entrega__date__gte=desde)
+        if hasta:
+            queryset = queryset.filter(fecha_entrega__date__lte=hasta)
+
+        if self._sin_firma():
+            # Las firmas pesan: un mes de entregas con ellas son varios MB.
+            queryset = queryset.defer("firma_base64").annotate(
+                firmada=Case(When(Q(firma_base64__isnull=True) | Q(firma_base64=""), then=False), default=True, output_field=BooleanField()),
+            )
+
         trabajador = self.request.GET.get("trabajador", "")
         if trabajador.isdigit():
             queryset = queryset.filter(trabajador_id=trabajador)
 
         return queryset
+
+    def _sin_firma(self):
+        return self.action == "list" and self.request.GET.get("sin_firma") == "1"
+
+    def get_serializer(self, *args, **kwargs):
+        serializer = super().get_serializer(*args, **kwargs)
+        if self._sin_firma():
+            campos = serializer.child.fields
+            campos.pop("firma_base64")
+            campos.pop("huella")  # se calcula con la firma
+            campos["firmada"] = BooleanSerializerField(read_only=True)
+        return serializer
 
     @staticmethod
     def _geolocalizacion(data):

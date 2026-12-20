@@ -6,7 +6,8 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 
 from nexofaena.services.ml_service import MLService
-from nexofaena.tests.base import crear_usuario
+from nexofaena.models.movimiento_inventario import MovimientoInventario
+from nexofaena.tests.base import crear_bodega, crear_producto, crear_usuario
 
 
 def producto(stock_reposicion=7):
@@ -46,3 +47,20 @@ class DuracionStockEndpointTests(TestCase):
 
         self.assertEqual(respuesta.status_code, 200)
         self.assertIsInstance(respuesta.data, list)
+
+
+@override_settings(TELEGRAM_NOTIFICACIONES_ACTIVAS=False)
+class PrestamosNoSonConsumoTests(TestCase):
+    def test_no_recomienda_comprar_lo_que_se_presta(self):
+        bodega = crear_bodega()
+        radio = crear_producto(bodega, nombre="Radio", stock=1, es_devolutivo=True)
+        casco = crear_producto(bodega, stock=1)
+        for producto in (radio, casco):
+            MovimientoInventario.objects.create(
+                usuario=crear_usuario(username=f"u{producto.id}"), bodega=bodega, inventario=producto,
+                tipo_movimiento="SALIDA", cantidad=30, stock_anterior=31, stock_actual=1,
+            )
+        analitica = MLService.analitica_stock()
+        self.assertEqual({d["producto_nombre"] for d in analitica["duracion_stock"]}, {"Casco de seguridad"})
+        self.assertNotIn("Radio", str(analitica))
+

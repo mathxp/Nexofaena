@@ -10,8 +10,11 @@ from rest_framework.views import APIView
 from nexofaena.models.entrega import EntregaEPP
 from nexofaena.models.recepcion import DetalleRecepcion, RecepcionMercaderia
 from nexofaena.models.trabajador import Trabajador
-from nexofaena.permissions import IsBodeguero, IsSupervisor
+from nexofaena.permissions import IsBodeguero
 from nexofaena.serializers.trabajador_serializer import TrabajadorSerializer
+from nexofaena.services.asistente_service import AsistenteService
+from nexofaena.services.dashboard_service import DashboardService
+from nexofaena.services.importacion_service import ImportacionService
 from nexofaena.services.panol_service import ConteoService, FichaService, InicioService, RecepcionService
 from nexofaena.services.reporte_service import ReporteService
 
@@ -26,10 +29,56 @@ class InicioView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        datos = InicioService.resumen()
-        if not IsSupervisor().has_permission(request, self):
-            datos.pop("gasto_mes_clp")  # dinero: solo Administrador y Supervisor
-        return Response(datos)
+        return Response(InicioService.resumen())
+
+
+class AnalisisView(APIView):
+    """Lo que calculan los modelos, para Inicio. Aparte del resumen porque el
+    primer cálculo del día puede tardar unos segundos. Sin dinero ni personas:
+    lo ve también el bodeguero."""
+
+    permission_classes = [IsBodeguero]
+
+    def get(self, request):
+        datos = DashboardService.obtener_dashboard()
+        return Response({
+            "semanal": datos.get("prediccion_consumo"),
+            "por_producto": [
+                {"id": p["inventario_id"], "nombre": p["producto_nombre"], "mes": p["proyeccion_mes"]}
+                for p in datos.get("prediccion_consumo_producto", [])[:5]
+            ],
+            "comprar": datos.get("recomendaciones_reposicion", []),
+            "duracion": [
+                d for d in datos.get("duracion_stock", [])
+                if d["dias_restantes"] is not None and "reserva" not in d["bodega_nombre"].lower()
+            ][:6],
+        })
+
+
+class AsistenteView(APIView):
+    permission_classes = [IsBodeguero]
+
+    def post(self, request):
+        return Response(AsistenteService.responder(request.data.get("pregunta")))
+
+
+class ImportarView(APIView):
+    """POST {filas, bodega?, confirmar}: sin confirmar solo revisa."""
+
+    permission_classes = [IsBodeguero]
+    ROLES = {"trabajadores": ("Administrador",), "productos": ("Administrador", "Bodeguero", "Encargado de Bodega")}
+
+    def post(self, request, tipo):
+        if request.user.rol.nombre not in self.ROLES[tipo]:
+            return Response({"detail": "Tu cuenta no puede cargar estos datos."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            resultado = ImportacionService.importar(
+                tipo, request.data.get("filas"), usuario=request.user, bodega_id=request.data.get("bodega"),
+                confirmar=request.data.get("confirmar") is True,
+            )
+        except ValidationError as e:
+            return _error(e)
+        return Response(resultado)
 
 
 class FichaTrabajadorView(APIView):

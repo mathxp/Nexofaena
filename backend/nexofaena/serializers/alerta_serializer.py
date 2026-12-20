@@ -3,6 +3,7 @@ from nexofaena.models.alerta import Alerta, TipoAlerta
 
 
 class AlertaSerializer(serializers.ModelSerializer):
+    tipo_nombre = serializers.CharField(source="get_tipo_alerta_display", read_only=True)
     bodega_nombre = serializers.CharField(source="bodega.nombre", read_only=True)
     inventario_nombre = serializers.CharField(source="inventario.nombre", read_only=True)
     inventario_codigo = serializers.CharField(source="inventario.codigo", read_only=True)
@@ -12,6 +13,7 @@ class AlertaSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "tipo_alerta",
+            "tipo_nombre",
             "mensaje",
             "fecha_alerta",
             "leida",

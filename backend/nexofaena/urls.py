@@ -18,7 +18,7 @@ from .views.telegram_webhook_views import telegram_webhook
 from .views.n8n_views import N8nResolverAlertaView
 from .views.salud_views import SaludView
 from .views.panol_views import (
-    ConteoDelDiaView, FichaTrabajadorView, InicioView, RecepcionDetalleView, RecepcionesView, VerificarComprobanteView,
+    AnalisisView, AsistenteView, ConteoDelDiaView, FichaTrabajadorView, ImportarView, InicioView, RecepcionDetalleView, RecepcionesView, VerificarComprobanteView,
 )
 
 router = DefaultRouter()
@@ -39,6 +39,10 @@ urlpatterns = [
     path("trabajadores/<int:pk>/ficha/", FichaTrabajadorView.as_view(), name="ficha_trabajador"),
     path("", include(router.urls)),
     path("inicio/", InicioView.as_view(), name="inicio"),
+    path("inicio/analisis/", AnalisisView.as_view(), name="inicio_analisis"),
+    path("asistente/", AsistenteView.as_view(), name="asistente"),
+    path("importar/trabajadores/", ImportarView.as_view(), {"tipo": "trabajadores"}, name="importar_trabajadores"),
+    path("importar/productos/", ImportarView.as_view(), {"tipo": "productos"}, name="importar_productos"),
     path("recepciones/", RecepcionesView.as_view(), name="recepciones"),
     path("recepciones/<int:pk>/", RecepcionDetalleView.as_view(), name="recepcion_detalle"),
     path("conteo-del-dia/", ConteoDelDiaView.as_view(), name="conteo_del_dia"),

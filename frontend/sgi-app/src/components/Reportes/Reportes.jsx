@@ -1,551 +1,209 @@
-import { useState, useEffect } from 'react';
-import {
-  FaFilePdf,
-  FaFileExcel,
-  FaSearch,
-  FaFilter,
-  FaCalendarAlt,
-  FaMapMarkerAlt,
-  FaChevronLeft,
-  FaChevronRight,
-  FaSyncAlt,
-  FaHourglassHalf,
-  FaTools,
-  FaUserClock,
-} from 'react-icons/fa';
-
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import ExcelJS from 'exceljs';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { saveAs } from 'file-saver';
+import { LuChevronDown, LuChevronUp, LuFileSpreadsheet, LuFileText, LuMoon, LuSearch, LuSun } from 'react-icons/lu';
 
 import api from '../../api';
-import ReporteConsumoTurno from '../ReporteConsumoTurno/ReporteConsumoTurno';
-import './Reportes.css';
-import { entero } from '../../utils/numeros';
+import { db } from '../../db';
+import { cuando, dia, diaISO, hora } from '../../utils/fechas';
+import { cargarPdf, encabezado, ESTILO_TABLA, pieDePagina } from '../../utils/pdf';
+import { rutVisible } from '../../utils/rut';
+import { contiene, plural } from '../../utils/texto';
 import BotonComprobante from '../BotonComprobante';
-
-const REGISTROS_POR_PAGINA = 15;
-
-const ReporteEntregas = () => {
-  const [entregas, setEntregas] = useState([]);
-  const [bodegas, setBodegas] = useState([]);
-  const [cargando, setCargando] = useState(true);
-  const [error, setError] = useState('');
-
-  // Parte en el mes actual: el historial completo de entregas pesaba megas.
-  // Si se borra el filtro, se carga todo (decisión explícita del usuario).
-  const [filtroMes, setFiltroMes] = useState(() => {
-    const hoy = new Date(); // fecha local: con toISOString (UTC) el último día del mes saltaba al siguiente
-    return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
-  });
-  const [filtroTexto, setFiltroTexto] = useState('');
-  const [filtroBodega, setFiltroBodega] = useState('');
-  const [filtroEstado, setFiltroEstado] = useState('');
-  const [paginaActual, setPaginaActual] = useState(1);
-
-  useEffect(() => {
-    cargarDatos(filtroMes);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtroMes]);
-
-  useEffect(() => {
-    setPaginaActual(1);
-  }, [filtroMes, filtroTexto, filtroBodega, filtroEstado]);
-
-  const cargarDatos = async (mes) => {
-    try {
-      setCargando(true);
-      setError('');
-
-      const [resEntregas, resBodegas] = await Promise.all([
-        api.get('/entregas-epp/', { params: mes ? { mes } : {} }),
-        api.get('/bodegas/').catch(() => ({ data: [] })),
-      ]);
-
-      setEntregas(Array.isArray(resEntregas.data) ? resEntregas.data : []);
-      setBodegas(Array.isArray(resBodegas.data) ? resBodegas.data : []);
-    } catch (err) {
-      console.error(err);
-      setError('Error al cargar las entregas.');
-    } finally {
-      setCargando(false);
-    }
-  };
-
-  const obtenerProductos = (entrega) => {
-    if (!entrega.detalles || entrega.detalles.length === 0) return 'Sin productos';
-
-    return entrega.detalles
-      .map((d) => `${d.producto_nombre || 'Producto'} (${entero(d.cantidad)})`)
-      .join(', ');
-  };
-
-  const obtenerCantidadTotal = (entrega) => {
-    if (!entrega.detalles || entrega.detalles.length === 0) return 0;
-
-    return entrega.detalles.reduce(
-      (total, item) => total + Number(item.cantidad || 0),
-      0
-    );
-  };
-
-  const tienePendienteDevolucion = (entrega) =>
-    (entrega.detalles || []).some((d) => d.es_devolutivo && !d.devuelto);
-
-  const tieneVencimientoProximo = (entrega) =>
-    (entrega.detalles || []).some(
-      (d) => d.dias_para_vencer !== null && d.dias_para_vencer !== undefined && d.dias_para_vencer <= 30
-    );
-
-  const entregasFiltradas = entregas.filter((entrega) => {
-    const texto = filtroTexto.toLowerCase();
-
-    const trabajador = entrega.trabajador_nombre || '';
-    const rut = entrega.trabajador_rut || '';
-    const bodega = entrega.bodega_nombre || '';
-    const responsable = entrega.usuario_nombre || '';
-    const productos = obtenerProductos(entrega);
-
-    const coincideTexto =
-      trabajador.toLowerCase().includes(texto) ||
-      rut.toLowerCase().includes(texto) ||
-      bodega.toLowerCase().includes(texto) ||
-      responsable.toLowerCase().includes(texto) ||
-      productos.toLowerCase().includes(texto);
-
-    let coincideMes = true;
-
-    if (filtroMes && entrega.fecha_entrega) {
-      const fecha = new Date(entrega.fecha_entrega);
-      const mesEntrega = `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}`;
-      coincideMes = mesEntrega === filtroMes;
-    }
-
-    const coincideBodega = filtroBodega ? String(entrega.bodega) === String(filtroBodega) : true;
-    const coincideEstado = filtroEstado ? entrega.estado === filtroEstado : true;
-
-    return coincideTexto && coincideMes && coincideBodega && coincideEstado;
-  });
-
-  const totalPaginas = Math.max(1, Math.ceil(entregasFiltradas.length / REGISTROS_POR_PAGINA));
-  const paginaSegura = Math.min(paginaActual, totalPaginas);
-  const entregasPagina = entregasFiltradas.slice(
-    (paginaSegura - 1) * REGISTROS_POR_PAGINA,
-    paginaSegura * REGISTROS_POR_PAGINA
-  );
-
-  const generarPDF = () => {
-    if (entregasFiltradas.length === 0) {
-      alert('No hay datos para exportar.');
-      return;
-    }
-
-    const doc = new jsPDF('landscape');
-
-    doc.setFillColor(0, 21, 41);
-    doc.rect(0, 0, 297, 26, 'F');
-
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(16);
-    doc.setFont('helvetica', 'bold');
-    doc.text('NEXOFAENA SGI', 14, 11);
-
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'normal');
-    doc.text('Reporte Oficial de Entregas de EPP', 14, 18);
-
-    doc.setFontSize(8);
-    doc.text(`Generado: ${new Date().toLocaleString()}`, 210, 18);
-
-    const columnas = [
-      'ID',
-      'Trabajador',
-      'RUT',
-      'Bodega',
-      'Responsable',
-      'Productos',
-      'Cantidad',
-      'Fecha',
-      'Estado',
-      'Pend. Devolución',
-      'Vence Pronto',
-    ];
-
-    const filas = entregasFiltradas.map((e) => [
-      e.id,
-      e.trabajador_nombre || 'No registrado',
-      e.trabajador_rut || 'N/A',
-      e.bodega_nombre || 'N/A',
-      e.usuario_nombre || 'N/A',
-      obtenerProductos(e),
-      obtenerCantidadTotal(e),
-      e.fecha_entrega ? new Date(e.fecha_entrega).toLocaleString() : 'N/A',
-      e.estado || 'COMPLETADA',
-      tienePendienteDevolucion(e) ? 'Sí' : 'No',
-      tieneVencimientoProximo(e) ? 'Sí' : 'No',
-    ]);
-
-    autoTable(doc, {
-      head: [columnas],
-      body: filas,
-      startY: 34,
-      theme: 'grid',
-      headStyles: {
-        fillColor: [15, 38, 71],
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-      },
-      styles: {
-        fontSize: 7.5,
-        cellPadding: 3,
-      },
-      columnStyles: {
-        5: { cellWidth: 60 },
-      },
-    });
-
-    doc.save(`Reporte_Entregas_NexoFaena_${Date.now()}.pdf`);
-  };
-
-  const generarExcel = async () => {
-    if (entregasFiltradas.length === 0) {
-      alert('No hay datos para exportar.');
-      return;
-    }
-
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'NexoFaena SGI';
-    workbook.created = new Date();
-
-    const worksheet = workbook.addWorksheet('Entregas EPP', {
-      views: [{ showGridLines: false }],
-    });
-
-    worksheet.mergeCells('A1:K1');
-    const titleCell = worksheet.getCell('A1');
-    titleCell.value = 'NEXOFAENA SGI - REPORTE DE ENTREGAS DE EPP';
-    titleCell.font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } };
-    titleCell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF0F2647' },
-    };
-    titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    worksheet.getRow(1).height = 28;
-
-    worksheet.mergeCells('A2:K2');
-    const subtitleCell = worksheet.getCell('A2');
-    subtitleCell.value = `Generado: ${new Date().toLocaleString()} | Registros: ${entregasFiltradas.length}`;
-    subtitleCell.font = { italic: true, color: { argb: 'FF64748B' } };
-    subtitleCell.alignment = { horizontal: 'center' };
-
-    worksheet.columns = [
-      { key: 'id', width: 12 },
-      { key: 'trabajador', width: 32 },
-      { key: 'rut', width: 18 },
-      { key: 'bodega', width: 24 },
-      { key: 'responsable', width: 22 },
-      { key: 'productos', width: 55 },
-      { key: 'cantidad', width: 14 },
-      { key: 'fecha', width: 24 },
-      { key: 'estado', width: 18 },
-      { key: 'pendiente', width: 18 },
-      { key: 'vencimiento', width: 16 },
-    ];
-
-    const headerRow = worksheet.getRow(4);
-    headerRow.values = [
-      'ID',
-      'Trabajador',
-      'RUT',
-      'Bodega',
-      'Responsable',
-      'Productos',
-      'Cantidad total',
-      'Fecha',
-      'Estado',
-      'Pend. Devolución',
-      'Vence Pronto',
-    ];
-
-    headerRow.height = 26;
-
-    headerRow.eachCell((cell) => {
-      cell.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FF1F6FD1' },
-      };
-      cell.font = {
-        bold: true,
-        color: { argb: 'FFFFFFFF' },
-      };
-      cell.alignment = {
-        horizontal: 'center',
-        vertical: 'middle',
-      };
-      cell.border = {
-        top: { style: 'thin', color: { argb: 'FF0F2647' } },
-        bottom: { style: 'medium', color: { argb: 'FF0F2647' } },
-      };
-    });
-
-    entregasFiltradas.forEach((e, index) => {
-      const row = worksheet.addRow({
-        id: e.id,
-        trabajador: e.trabajador_nombre || 'No registrado',
-        rut: e.trabajador_rut || 'N/A',
-        bodega: e.bodega_nombre || 'N/A',
-        responsable: e.usuario_nombre || 'N/A',
-        productos: obtenerProductos(e),
-        cantidad: obtenerCantidadTotal(e),
-        fecha: e.fecha_entrega ? new Date(e.fecha_entrega).toLocaleString() : 'N/A',
-        estado: e.estado || 'COMPLETADA',
-        pendiente: tienePendienteDevolucion(e) ? 'Sí' : 'No',
-        vencimiento: tieneVencimientoProximo(e) ? 'Sí' : 'No',
-      });
-
-      row.eachCell((cell) => {
-        cell.alignment = {
-          vertical: 'middle',
-          horizontal: 'center',
-          wrapText: true,
-        };
-
-        cell.border = {
-          bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-          left: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-          right: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-        };
-
-        if (index % 2 === 0) {
-          cell.fill = {
-            type: 'pattern',
-            pattern: 'solid',
-            fgColor: { argb: 'FFF9FAFB' },
-          };
-        }
-      });
-
-      const estadoCell = row.getCell(9);
-
-      if ((e.estado || '').toUpperCase() === 'COMPLETADA') {
-        estadoCell.fill = {
-          type: 'pattern',
-          pattern: 'solid',
-          fgColor: { argb: 'FFD1FAE5' },
-        };
-        estadoCell.font = { bold: true, color: { argb: 'FF065F46' } };
-      } else {
-        estadoCell.fill = {
-          type: 'pattern',
-          pattern: 'solid',
-          fgColor: { argb: 'FFFEF3C7' },
-        };
-        estadoCell.font = { bold: true, color: { argb: 'FF92400E' } };
-      }
-    });
-
-    worksheet.autoFilter = {
-      from: 'A4',
-      to: 'K4',
-    };
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([buffer], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
-
-    saveAs(blob, `NexoFaena_Reporte_Entregas_${Date.now()}.xlsx`);
-  };
-
-  return (
-    <div className="reportes-wrapper">
-      <div className="reportes-header">
-        <div>
-          <h1 className="page-title">Módulo de Reportes</h1>
-          <p className="page-subtitle">Reporte completo de entregas de EPP por trabajador, bodega y fecha</p>
-        </div>
-      </div>
-
-      <div className="reportes-toolbar">
-        <div className="filters-container">
-          <div className="filter-group">
-            <FaSearch className="filter-icon" />
-            <input
-              type="text"
-              className="filter-input"
-              placeholder="Buscar por trabajador, RUT, bodega o producto..."
-              value={filtroTexto}
-              onChange={(e) => setFiltroTexto(e.target.value)}
-            />
-          </div>
-
-          <div className="filter-group">
-            <FaCalendarAlt className="filter-icon" />
-            <input
-              type="month"
-              className="filter-input"
-              value={filtroMes}
-              onChange={(e) => setFiltroMes(e.target.value)}
-            />
-          </div>
-
-          <div className="filter-group">
-            <FaMapMarkerAlt className="filter-icon" />
-            <select className="filter-input" value={filtroBodega} onChange={(e) => setFiltroBodega(e.target.value)}>
-              <option value="">Todas las bodegas</option>
-              {bodegas.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}
-            </select>
-          </div>
-
-          <div className="filter-group">
-            <FaFilter className="filter-icon" />
-            <select className="filter-input" value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}>
-              <option value="">Todos los estados</option>
-              <option value="COMPLETADA">Completada</option>
-              <option value="PENDIENTE">Pendiente</option>
-              <option value="ANULADA">Anulada</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="export-buttons-group">
-          <button className="btn-export-pdf" onClick={generarPDF} disabled={cargando}>
-            <FaFilePdf /> Exportar PDF
-          </button>
-
-          <button className="btn-export-excel" onClick={generarExcel} disabled={cargando}>
-            <FaFileExcel /> Exportar Excel
-          </button>
-        </div>
-      </div>
-
-      <div className="reportes-card">
-        <div className="reportes-card-header">
-          <FaFilter /> Vista previa ({entregasFiltradas.length} registros)
-        </div>
-
-        {cargando ? (
-          <div className="loading-state">Cargando registros...</div>
-        ) : error ? (
-          <div className="error-state">{error}</div>
-        ) : (
-          <>
-            <div className="table-responsive">
-              <table className="reportes-table">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Trabajador</th>
-                    <th>RUT</th>
-                    <th>Bodega</th>
-                    <th>Productos</th>
-                    <th>Cantidad</th>
-                    <th>Fecha</th>
-                    <th>Estado</th>
-                    <th>Indicadores</th>
-                    <th>Comprobante</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {entregasPagina.length > 0 ? (
-                    entregasPagina.map((e) => {
-                      const pendiente = tienePendienteDevolucion(e);
-                      const vencimiento = tieneVencimientoProximo(e);
-
-                      return (
-                        <tr key={e.id}>
-                          <td data-label="ID"><strong>#{e.id}</strong></td>
-                          <td data-label="Trabajador">{e.trabajador_nombre || 'No registrado'}</td>
-                          <td data-label="RUT">{e.trabajador_rut || 'N/A'}</td>
-                          <td data-label="Bodega">{e.bodega_nombre || 'N/A'}</td>
-                          <td data-label="Productos">{obtenerProductos(e)}</td>
-                          <td data-label="Cantidad">{obtenerCantidadTotal(e)}</td>
-                          <td data-label="Fecha">{e.fecha_entrega ? new Date(e.fecha_entrega).toLocaleDateString() : 'N/A'}</td>
-                          <td data-label="Estado">
-                            <span className={`estado-etiqueta ${e.estado === 'COMPLETADA' ? 'estado-ok' : 'estado-pendiente'}`}>
-                              {e.estado || 'COMPLETADA'}
-                            </span>
-                          </td>
-                          <td data-label="Indicadores">
-                            <div className="indicadores-cell">
-                              {pendiente && (
-                                <span className="tag-pendiente"><FaSyncAlt /> Por devolver</span>
-                              )}
-                              {vencimiento && (
-                                <span className="tag-vencimiento"><FaHourglassHalf /> Vence pronto</span>
-                              )}
-                              {!pendiente && !vencimiento && <span className="tag-ninguno">—</span>}
-                            </div>
-                          </td>
-                          <td data-label="Comprobante"><BotonComprobante entrega={e} /></td>
-                        </tr>
-                      );
-                    })
-                  ) : (
-                    <tr>
-                      <td colSpan="10" className="empty-state">
-                        No se encontraron entregas con estos filtros.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {totalPaginas > 1 && (
-              <div className="paginacion">
-                <button
-                  className="btn-paginacion"
-                  onClick={() => setPaginaActual((p) => Math.max(1, p - 1))}
-                  disabled={paginaSegura === 1}
-                >
-                  <FaChevronLeft /> Anterior
-                </button>
-
-                <span className="paginacion-info">Página {paginaSegura} de {totalPaginas}</span>
-
-                <button
-                  className="btn-paginacion"
-                  onClick={() => setPaginaActual((p) => Math.min(totalPaginas, p + 1))}
-                  disabled={paginaSegura === totalPaginas}
-                >
-                  Siguiente <FaChevronRight />
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    </div>
-  );
-};
+import Paginas from '../Paginas';
+
+const POR_PAGINA = 15;
+const CACHE = 'entregas_y_consumo';
+const hace = (dias) => { const f = new Date(); f.setDate(f.getDate() - dias); return diaISO(f); };
+const inicioMes = () => `${diaISO().slice(0, 8)}01`;
+const PERIODOS = [['Hoy', () => hace(0)], ['7 días', () => hace(6)], ['Este mes', inicioMes], ['30 días', () => hace(29)]];
+
+const esPrestamo = (d) => !!d.unidad_activo_codigo;
+const itemsDe = (e) => (e.detalles || []).map((d) => `${d.producto_nombre}${Number(d.cantidad) > 1 ? ` ×${Number(d.cantidad)}` : ''}${esPrestamo(d) ? ` ${d.unidad_activo_codigo}` : ''}`).join(', ');
+// Los préstamos vuelven: no cuentan como consumo.
+const unidadesDe = (e) => (e.detalles || []).reduce((t, d) => t + (esPrestamo(d) ? 0 : Number(d.cantidad)), 0);
 
 const Reportes = () => {
-  const [tab, setTab] = useState('entregas');
+  const [desde, setDesde] = useState(hace(29));
+  const [hasta, setHasta] = useState(diaISO());
+  const [texto, setTexto] = useState('');
+  const [turno, setTurno] = useState('');
+  const [bodega, setBodega] = useState('');
+  const [vista, setVista] = useState('trabajador');
+  const [entregas, setEntregas] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState('');
+  const [local, setLocal] = useState(null);
+  const [abierto, setAbierto] = useState(null);
+  const [pagina, setPagina] = useState(1);
+
+  useEffect(() => {
+    if (!desde || !hasta) return undefined;
+    let vigente = true;
+    setCargando(true);
+    setError('');
+    api.get('/entregas-epp/', { params: { desde, hasta, sin_firma: 1 } })
+      .then((r) => {
+        if (!vigente) return;
+        setEntregas(r.data);
+        setLocal(null);
+        db.cache_reportes.put({ clave: CACHE, data: { desde, hasta, entregas: r.data }, sincronizado_en: new Date().toISOString() }).catch(() => {});
+      })
+      .catch(async () => {
+        const copia = await db.cache_reportes.get(CACHE).catch(() => null);
+        if (!vigente) return;
+        if (copia) { setEntregas(copia.data.entregas); setLocal(copia); } else setError('No se pudo cargar el reporte. Revisa la conexión.');
+      })
+      .finally(() => vigente && setCargando(false));
+    return () => { vigente = false; };
+  }, [desde, hasta]);
+
+  useEffect(() => { setPagina(1); setAbierto(null); }, [desde, hasta, texto, turno, bodega, vista]);
+
+  const bodegas = [...new Map(entregas.map((e) => [e.bodega, e.bodega_nombre])).entries()];
+  const filtradas = useMemo(() => entregas.filter((e) => e.estado !== 'ANULADA'
+    && (!turno || e.turno === turno) && (!bodega || String(e.bodega) === bodega)
+    && (!texto.trim() || contiene(texto, e.trabajador_nombre, e.trabajador_rut, rutVisible(e.trabajador_rut), e.trabajador_cargo, e.usuario_nombre, itemsDe(e)))), [entregas, texto, turno, bodega]);
+
+  const trabajadores = useMemo(() => {
+    const mapa = new Map();
+    filtradas.forEach((e) => {
+      const t = mapa.get(e.trabajador) || { id: e.trabajador, nombre: e.trabajador_nombre, rut: e.trabajador_rut, cargo: e.trabajador_cargo || 'Sin cargo', entregas: [], unidades: 0, dia: 0, noche: 0, productos: new Map() };
+      t.entregas.push(e);
+      t.unidades += unidadesDe(e);
+      t[e.turno === 'noche' ? 'noche' : 'dia'] += 1;
+      e.detalles.filter((d) => !esPrestamo(d)).forEach((d) => t.productos.set(d.producto_nombre, (t.productos.get(d.producto_nombre) || 0) + Number(d.cantidad)));
+      mapa.set(e.trabajador, t);
+    });
+    const lista = [...mapa.values()];
+    const porCargo = {};
+    lista.forEach((t) => { (porCargo[t.cargo] ||= []).push(t.unidades); });
+    return lista.map((t) => {
+      const grupo = porCargo[t.cargo];
+      const promedio = grupo.reduce((a, b) => a + b, 0) / grupo.length;
+      // Con menos de 3 personas en el cargo no hay con quién comparar.
+      return { ...t, productos: [...t.productos].sort((a, b) => b[1] - a[1]), promedio: Math.round(promedio), sobre: grupo.length >= 3 && t.unidades > promedio * 1.5 };
+    }).sort((a, b) => b.unidades - a.unidades);
+  }, [filtradas]);
+
+  const total = { unidades: filtradas.reduce((t, e) => t + unidadesDe(e), 0), dia: filtradas.filter((e) => e.turno !== 'noche').length, sinFirma: filtradas.filter((e) => !e.firmada).length };
+  const noche = filtradas.length - total.dia;
+  const filas = vista === 'trabajador' ? trabajadores : filtradas;
+  const paginas = Math.max(1, Math.ceil(filas.length / POR_PAGINA));
+  const visibles = filas.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+
+  const excel = async () => {
+    const { default: ExcelJS } = await import('exceljs');
+    const libro = new ExcelJS.Workbook();
+    const hoja = (nombre, columnas, datos) => {
+      const h = libro.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 1 }] });
+      h.columns = columnas.map(([header, width]) => ({ header, width }));
+      h.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      h.getRow(1).eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F2138' } }; });
+      datos.forEach((d) => h.addRow(d));
+      h.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columnas.length } };
+    };
+    hoja('Por trabajador', [['Trabajador', 28], ['RUT', 15], ['Cargo', 20], ['Entregas', 10], ['Unidades', 10], ['Promedio de su cargo', 20], ['Turno día', 10], ['Turno noche', 12], ['Qué retiró', 80]],
+      trabajadores.map((t) => [t.nombre, rutVisible(t.rut), t.cargo, t.entregas.length, t.unidades, t.promedio, t.dia, t.noche, t.productos.map(([n, c]) => `${n} (${c})`).join(', ')]));
+    hoja('Entregas', [['N°', 8], ['Fecha', 12], ['Hora', 8], ['Turno', 8], ['Trabajador', 28], ['RUT', 15], ['Cargo', 20], ['Bodega', 20], ['Entregó', 16], ['Qué retiró', 70], ['Unidades', 10], ['Firma', 8]],
+      filtradas.map((e) => [e.id, dia(e.fecha_entrega), hora(e.fecha_entrega), e.turno === 'noche' ? 'Noche' : 'Día', e.trabajador_nombre, rutVisible(e.trabajador_rut), e.trabajador_cargo, e.bodega_nombre, e.usuario_nombre, itemsDe(e), unidadesDe(e), e.firmada ? 'Sí' : 'No']));
+    saveAs(new Blob([await libro.xlsx.writeBuffer()]), `Entregas_${desde}_a_${hasta}.xlsx`);
+  };
+
+  const pdf = async () => {
+    const { doc, autoTable } = await cargarPdf();
+    const y = encabezado(doc, 'Entregas y consumo del pañol', vista === 'trabajador' ? 'Resumen por trabajador' : 'Detalle por entrega', [`${desde.split('-').reverse().join('-')} a ${hasta.split('-').reverse().join('-')}`, `${filtradas.length} entregas · ${total.unidades} unidades`]);
+    autoTable(doc, vista === 'trabajador' ? {
+      ...ESTILO_TABLA, startY: y, head: [['TRABAJADOR', 'CARGO', 'ENTREGAS', 'UNIDADES', 'LO QUE MÁS RETIRA']],
+      body: trabajadores.map((t) => [`${t.nombre}\n${rutVisible(t.rut)}`, t.cargo, t.entregas.length, t.unidades, t.productos.slice(0, 4).map(([n, c]) => `${n} (${c})`).join(', ')]),
+      columnStyles: { 0: { cellWidth: 44 }, 1: { cellWidth: 28 }, 2: { halign: 'center', cellWidth: 21 }, 3: { halign: 'center', cellWidth: 21 } },
+    } : {
+      ...ESTILO_TABLA, startY: y, head: [['FECHA', 'TRABAJADOR', 'QUÉ RETIRÓ', 'ENTREGÓ', 'FIRMA']],
+      body: filtradas.map((e) => [`${dia(e.fecha_entrega)}\n${hora(e.fecha_entrega)}`, `${e.trabajador_nombre}\n${rutVisible(e.trabajador_rut)}`, itemsDe(e), e.usuario_nombre, e.firmada ? 'Sí' : 'No']),
+      columnStyles: { 0: { cellWidth: 24 }, 1: { cellWidth: 42 }, 3: { cellWidth: 26 }, 4: { cellWidth: 15, halign: 'center' } },
+    });
+    pieDePagina(doc, 'Entregas y consumo');
+    doc.save(`Entregas_${desde}_a_${hasta}.pdf`);
+  };
+
+  const exportar = (fn) => () => fn().catch((err) => { console.error(err); setError('No se pudo generar el archivo.'); });
 
   return (
-    <div className="reportes-page">
-      <div className="reportes-tabs">
-        <button
-          className={`reportes-tab ${tab === 'entregas' ? 'active' : ''}`}
-          onClick={() => setTab('entregas')}
-        >
-          <FaTools /> Entregas EPP
-        </button>
-        <button
-          className={`reportes-tab ${tab === 'turno' ? 'active' : ''}`}
-          onClick={() => setTab('turno')}
-        >
-          <FaUserClock /> Consumo por Turno
-        </button>
-      </div>
+    <div className="np">
+      <header className="np-cabecera">
+        <div><small>Quién retiró qué, cuándo y cuánto</small><h1>Entregas y consumo</h1></div>
+        <div className="np-acciones">
+          <button type="button" className="np-boton" onClick={exportar(excel)} disabled={!filtradas.length}><LuFileSpreadsheet /> Excel</button>
+          <button type="button" className="np-boton" onClick={exportar(pdf)} disabled={!filtradas.length}><LuFileText /> PDF</button>
+        </div>
+      </header>
+      {error && <div className="np-aviso np-rojo" role="alert">{error}</div>}
+      {local && <div className="np-aviso np-ambar">Sin conexión: se muestra lo guardado {cuando(local.sincronizado_en)}, del {local.data.desde.split('-').reverse().join('-')} al {local.data.hasta.split('-').reverse().join('-')}.</div>}
 
-      {tab === 'entregas' && <ReporteEntregas />}
-      {tab === 'turno' && <ReporteConsumoTurno />}
+      <section className="np-tarjeta np-filtros">
+        <label className="np-buscar np-crece"><LuSearch /><input type="search" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Trabajador, RUT, cargo o producto" aria-label="Buscar" /></label>
+        <div className="np-segmentos">{PERIODOS.map(([nombre, fn]) => <button key={nombre} type="button" className={desde === fn() && hasta === diaISO() ? 'activa' : ''} onClick={() => { setDesde(fn()); setHasta(diaISO()); }}>{nombre}</button>)}</div>
+        <div className="np-rango"><input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} aria-label="Desde" /><span>a</span><input type="date" value={hasta} min={desde} onChange={(e) => setHasta(e.target.value)} aria-label="Hasta" /></div>
+        <select value={turno} onChange={(e) => setTurno(e.target.value)} aria-label="Turno"><option value="">Ambos turnos</option><option value="dia">Turno de día</option><option value="noche">Turno de noche</option></select>
+        {bodegas.length > 1 && <select value={bodega} onChange={(e) => setBodega(e.target.value)} aria-label="Bodega"><option value="">Todas las bodegas</option>{bodegas.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select>}
+      </section>
+
+      <section className="np-tarjeta np-resumen">
+        <div><dt>Entregas</dt><dd>{filtradas.length.toLocaleString('es-CL')}</dd></div>
+        <div><dt>Unidades</dt><dd>{total.unidades.toLocaleString('es-CL')}</dd></div>
+        <div><dt>Trabajadores</dt><dd>{trabajadores.length}</dd></div>
+        <div><dt>Sin firma</dt><dd className={total.sinFirma ? 'np-texto-ambar' : ''}>{total.sinFirma}</dd></div>
+        <div className="np-turnos"><dt>Por turno</dt>
+          <i aria-hidden="true"><em style={{ width: `${filtradas.length ? (total.dia / filtradas.length) * 100 : 50}%` }} /></i>
+          <small><LuSun /> Día {total.dia} <LuMoon /> Noche {noche}</small>
+        </div>
+      </section>
+
+      <section className="np-tarjeta np-sin-relleno">
+        <div className="np-barra-tabla">
+          <div className="np-segmentos">{[['trabajador', 'Por trabajador'], ['entrega', 'Por entrega']].map(([id, n]) => <button key={id} type="button" className={vista === id ? 'activa' : ''} onClick={() => setVista(id)}>{n}</button>)}</div>
+          <small>{vista === 'trabajador' ? 'Toca una fila para ver sus entregas y comprobantes' : plural(filtradas.length, 'entrega', 'entregas')}</small>
+        </div>
+        {cargando ? <p className="np-vacio">Cargando…</p> : filas.length === 0 ? <p className="np-vacio">No hay entregas con estos filtros.</p> : vista === 'trabajador' ? (
+          <table className="np-tabla">
+            <thead><tr><th>Trabajador</th><th>Entregas</th><th>Unidades</th><th>Lo que más retira</th><th aria-label="Abrir" /></tr></thead>
+            <tbody>{visibles.map((t) => (
+              <Fragment key={t.id}>
+                <tr className={`tocable ${abierto === t.id ? 'abierta' : ''}`} tabIndex={0} aria-expanded={abierto === t.id} onClick={() => setAbierto(abierto === t.id ? null : t.id)} onKeyDown={(e) => e.key === 'Enter' && setAbierto(abierto === t.id ? null : t.id)}>
+                  <td data-label="Trabajador"><strong>{t.nombre}</strong><small>{t.cargo} · {rutVisible(t.rut)}</small></td>
+                  <td data-label="Entregas">{t.entregas.length}</td>
+                  <td data-label="Unidades"><strong>{t.unidades}</strong>{t.sobre && <small className="np-texto-ambar">Su cargo promedia {t.promedio}</small>}</td>
+                  <td data-label="Lo que más retira">{t.productos.slice(0, 3).map(([n, c]) => `${n} (${c})`).join(', ') || 'Solo préstamos'}</td>
+                  <td>{abierto === t.id ? <LuChevronUp /> : <LuChevronDown />}</td>
+                </tr>
+                {abierto === t.id && (
+                  <tr className="np-detalle"><td colSpan={5}>
+                    <div>
+                      <div><h3>Todo lo que retiró</h3><ul className="np-lista">{t.productos.map(([n, c]) => <li key={n}><span>{n}</span><b>{c}</b></li>)}</ul><Link to={`/personas/${t.id}`}>Abrir su ficha</Link></div>
+                      <div><h3>Sus entregas</h3><ul className="np-lista">{t.entregas.slice(0, 12).map((e) => <li key={e.id}><span>{itemsDe(e)}<small>{cuando(e.fecha_entrega)} · {e.bodega_nombre}{e.firmada ? '' : ' · sin firma'}</small></span><BotonComprobante id={e.id} /></li>)}</ul>{t.entregas.length > 12 && <small>Y {t.entregas.length - 12} más en su ficha.</small>}</div>
+                    </div>
+                  </td></tr>
+                )}
+              </Fragment>
+            ))}</tbody>
+          </table>
+        ) : (
+          <table className="np-tabla">
+            <thead><tr><th>Fecha</th><th>Trabajador</th><th>Qué retiró</th><th>Entregó</th><th>Firma</th><th>Comprobante</th></tr></thead>
+            <tbody>{visibles.map((e) => (
+              <tr key={e.id}>
+                <td data-label="Fecha">{dia(e.fecha_entrega)}<small>{hora(e.fecha_entrega)} · {e.turno === 'noche' ? 'noche' : 'día'}</small></td>
+                <td data-label="Trabajador"><strong>{e.trabajador_nombre}</strong><small>{e.trabajador_cargo}</small></td>
+                <td data-label="Qué retiró">{itemsDe(e)}</td>
+                <td data-label="Entregó">{e.usuario_nombre}<small>{e.bodega_nombre}</small></td>
+                <td data-label="Firma"><span className={`np-pill ${e.firmada ? 'np-verde' : 'np-ambar'}`}>{e.firmada ? 'Sí' : 'No'}</span></td>
+                <td data-label="Comprobante"><BotonComprobante id={e.id} /></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+        <Paginas pagina={pagina} total={paginas} cambiar={setPagina} />
+      </section>
     </div>
   );
 };

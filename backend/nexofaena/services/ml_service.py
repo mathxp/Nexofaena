@@ -96,7 +96,7 @@ class MLService:
 
         qs = (
             MovimientoInventario.objects
-            .filter(tipo_movimiento="SALIDA", fecha__gte=desde)
+            .filter(tipo_movimiento="SALIDA", fecha__gte=desde, inventario__es_devolutivo=False)
             .annotate(semana=TruncWeek("fecha"))
             .values("semana")
             .annotate(total=Sum("cantidad"))
@@ -122,7 +122,7 @@ class MLService:
 
         return {
             "historico": {
-                "labels": [s["semana"].strftime("%d-%b") for s in semanas],
+                "labels": [s["semana"].strftime("%d-%m") for s in semanas],
                 "data": [float(v) for v in y],
             },
             "proyeccion_proxima_semana": max(0, redondear(float(prediccion))),
@@ -135,7 +135,7 @@ class MLService:
 
         qs = (
             MovimientoInventario.objects
-            .filter(tipo_movimiento="SALIDA", fecha__gte=desde)
+            .filter(tipo_movimiento="SALIDA", fecha__gte=desde, inventario__es_devolutivo=False)
             .annotate(semana=TruncWeek("fecha"))
             .values("inventario_id", "semana")
             .annotate(total=Sum("cantidad"))
@@ -237,7 +237,7 @@ class MLService:
             item["inventario_id"]: float(item["total"] or 0) / DIAS_VENTANA_CONSUMO
             for item in (
                 MovimientoInventario.objects
-                .filter(tipo_movimiento="SALIDA", fecha__gte=desde)
+                .filter(tipo_movimiento="SALIDA", fecha__gte=desde, inventario__es_devolutivo=False)
                 .values("inventario_id")
                 .annotate(total=Sum("cantidad"))
             )
@@ -344,6 +344,8 @@ class MLService:
         duracion_stock = []
 
         for producto in productos:
+            if producto.es_devolutivo:
+                continue  # se presta y vuelve: no se "agota" ni hay que reponerlo
             diario = proyecciones_rf.get(producto.id, consumo_diario.get(producto.id, 0))
             stock_actual = float(producto.stock_actual)
             precio_unitario = float(producto.precio_unitario)
@@ -918,7 +920,7 @@ class MLService:
 
         filas = (
             MovimientoInventario.objects
-            .filter(tipo_movimiento="SALIDA", fecha__gte=desde)
+            .filter(tipo_movimiento="SALIDA", fecha__gte=desde, inventario__es_devolutivo=False)
             .values("inventario_id")
             .annotate(total=Sum("cantidad"))
         )

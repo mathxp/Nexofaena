@@ -43,6 +43,7 @@ from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import F
 from django.test.utils import override_settings
 from django.utils import timezone
 from faker import Faker
@@ -58,6 +59,7 @@ from nexofaena.models.rol import Rol
 from nexofaena.models.trabajador import Trabajador
 from nexofaena.models.unidad_activo import UnidadActivo
 from nexofaena.models.usuario import Usuario
+from nexofaena.services.alerta_service import AlertaService
 from nexofaena.services.auditoria_service import AuditoriaInventarioService
 from nexofaena.services.dashboard_service import DashboardService
 from nexofaena.services.firma_demo import OBSERVACION_DEMO, firma_ficticia
@@ -273,7 +275,7 @@ class Command(BaseCommand):
 
         # Las diferencias de las auditorías generan alertas que normalmente
         # se envían al grupo de Telegram: al sembrar no tiene sentido avisar.
-        with override_settings(TELEGRAM_NOTIFICACIONES_ACTIVAS=False), transaction.atomic():
+        with override_settings(TELEGRAM_NOTIFICACIONES_ACTIVAS=False, N8N_WEBHOOK_URL=""), transaction.atomic():
             if reset:
                 self._reset()
 
@@ -284,6 +286,9 @@ class Command(BaseCommand):
             productos = self._crear_catalogo(bodegas)
             self._crear_historial(usuarios, bodegas, trabajadores, productos)
             self._crear_auditorias(usuarios, bodegas, productos)
+            # Las alertas que el sistema habría creado al bajar el stock.
+            for producto in Inventario.objects.select_related("bodega").filter(stock_minimo__gt=0, stock_actual__lte=F("stock_minimo")):
+                AlertaService.verificar_stock_producto(producto)
 
         if options["con_productos_reales"]:
             call_command("agregar_productos_central", aplicar=True, stdout=self.stdout)

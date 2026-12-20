@@ -57,7 +57,7 @@ class InventarioViewSet(viewsets.ModelViewSet):
         return queryset
 
     def create(self, request, *args, **kwargs):
-        if request.user.rol.nombre not in ["Administrador", "Bodeguero"]:
+        if request.user.rol.nombre not in ["Administrador", "Bodeguero", "Encargado de Bodega"]:
             return Response(
                 {"detail": "No tiene permisos para crear productos de inventario."},
                 status=status.HTTP_403_FORBIDDEN,
@@ -77,7 +77,7 @@ class InventarioViewSet(viewsets.ModelViewSet):
         )
 
     def update(self, request, *args, **kwargs):
-        if request.user.rol.nombre not in ["Administrador", "Bodeguero"]:
+        if request.user.rol.nombre not in ["Administrador", "Bodeguero", "Encargado de Bodega"]:
             return Response(
                 {"detail": "No tiene permisos para modificar productos de inventario."},
                 status=status.HTTP_403_FORBIDDEN,

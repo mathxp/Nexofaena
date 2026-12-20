@@ -58,11 +58,6 @@ class InicioService:
             .filter(entrega__estado="COMPLETADA", entrega__fecha_entrega__date__gt=hoy - timedelta(days=7), unidad_activo__isnull=True)
             .values(nombre=F("inventario__nombre")).annotate(total=Sum("cantidad")).order_by("-total", "nombre")[:5]
         )
-        gasto = DetalleEntregaEPP.objects.filter(
-            entrega__estado="COMPLETADA", inventario__es_devolutivo=False,
-            entrega__fecha_entrega__date__gte=hoy.replace(day=1),
-        ).aggregate(total=Sum(F("cantidad") * F("precio_unitario")))["total"] or 0
-
         central = Bodega.objects.filter(estado=True).order_by("-tipo", "id").filter(tipo="CENTRAL").first() or Bodega.objects.filter(estado=True).first()
         conteo = ConteoService.del_dia(central.id) if central else {"productos": [], "contados": 0}
 
@@ -83,7 +78,6 @@ class InicioService:
             "alertas_abiertas": Alerta.objects.visibles().filter(leida=False).count(),
             "entregas_hoy": entregas_hoy,
             "mas_retirado": [{"nombre": f["nombre"], "total": int(f["total"])} for f in semana],
-            "gasto_mes_clp": int(gasto),
             "ultimos": InicioService._ultimos(),
         }
 

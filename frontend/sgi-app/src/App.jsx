@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Outlet, Navigate } from 'react-
 
 import Sidebar from './components/Sidebar/Sidebar';
 import Secciones from './components/Sidebar/Secciones';
+import Asistente from './components/Asistente/Asistente';
 import { ENTREGAN, JEFATURA, PANOL } from './utils/roles';
 import './pantallas.css';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -19,7 +20,6 @@ const Login = lazyConRecarga(() => import('./components/Login/Login'));
 const Registro = lazyConRecarga(() => import('./components/Registro/Registro'));
 const OlvidePassword = lazyConRecarga(() => import('./components/OlvidePassword/OlvidePassword'));
 const ResetPassword = lazyConRecarga(() => import('./components/ResetPassword/ResetPassword'));
-const Dashboard = lazyConRecarga(() => import('./components/Dashboard/Dashboard'));
 const Trabajadores = lazyConRecarga(() => import('./components/Trabajadores/Trabajadores'));
 const Bodegas = lazyConRecarga(() => import('./components/Bodegas/Bodegas'));
 const Inventario = lazyConRecarga(() => import('./components/Inventario/Inventario'));
@@ -54,6 +54,7 @@ const LayoutConSidebar = () => {
         <Secciones />
         <Outlet />
       </main>
+      <Asistente />
     </div>
   );
 };
@@ -107,10 +108,10 @@ function App() {
               <Route path="/auditorias-inventario" element={<RoleProtectedRoute allowedRoles={PANOL}><AuditoriasInventario /></RoleProtectedRoute>} />
               <Route path="/alertas" element={<RoleProtectedRoute allowedRoles={PANOL}><Alertas /></RoleProtectedRoute>} />
               <Route path="/reportes" element={<RoleProtectedRoute allowedRoles={JEFATURA}><Reportes /></RoleProtectedRoute>} />
-              <Route path="/dashboard" element={<RoleProtectedRoute allowedRoles={JEFATURA}><Dashboard /></RoleProtectedRoute>} />
 
               {/* Direcciones antiguas */}
-              <Route path="/dashboard-gerencial" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/dashboard" element={<Navigate to="/inicio" replace />} />
+              <Route path="/dashboard-gerencial" element={<Navigate to="/inicio" replace />} />
               <Route path="/devoluciones" element={<Navigate to="/prestamos" replace />} />
             </Route>
           </Route>
